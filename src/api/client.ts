@@ -925,8 +925,10 @@ export class ClubhouseApiClient {
     if (!ok) {
       let message = text || `HTTP ${status}`;
       try {
-        const parsed = JSON.parse(text) as { error_message?: string };
-        if (parsed.error_message) message = parsed.error_message;
+        const parsed = JSON.parse(text) as { error_message?: string; detail?: string; error?: string };
+        if (typeof parsed.error_message === 'string' && parsed.error_message) message = parsed.error_message;
+        else if (typeof parsed.detail === 'string' && parsed.detail) message = parsed.detail;
+        else if (typeof parsed.error === 'string' && parsed.error) message = parsed.error;
       } catch {
         // The body is not JSON.
       }

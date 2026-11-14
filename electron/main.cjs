@@ -1002,26 +1002,7 @@ function parseAuthBody(text) {
   }
 }
 
-/**
- * Turkish users habitually type the national trunk "0" (0532…), which the
- * sign-in form turns into "+900532…": Clubhouse answers success but no SMS
- * is sent. Returns the rewritten JSON body, or null when nothing changes.
- */
-function stripTrunkZeroFromAuthBody(text) {
-  if (!text) return null;
-  let body;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (!body || typeof body.phone_number !== 'string') return null;
-  const compact = body.phone_number.replace(/[\s()-]/g, '');
-  const match = /^\+900(\d{10})$/.exec(compact);
-  if (!match) return null;
-  body.phone_number = `+90${match[1]}`;
-  return JSON.stringify(body);
-}
+const { stripTrunkZeroFromAuthBody, headersWithContentLength } = require('./phoneAuthFix.cjs');
 
 /** Read start/resend/complete phone bodies via CDP — passive, nothing runs in the page. */
 function attachSignInAuthDebugger(win) {
@@ -1076,12 +1057,22 @@ function attachSignInAuthDebugger(win) {
         void passThrough();
         return;
       }
-      console.log('[web] phone_number: removed leading 0 after +90 (SMS never arrives for +900…)');
+      // Keep Content-Length in sync — a stale length after stripping +900→+90
+      // was a likely reason Clubhouse returned success without sending SMS.
+      console.log(
+        '[web] phone_number: removed leading 0 after +90 →',
+        JSON.stringify(summarizeAuthPayload(parseAuthBody(fixed))),
+      );
       dbg.sendCommand('Fetch.continueRequest', {
         requestId,
         postData: Buffer.from(fixed, 'utf8').toString('base64'),
-      }).catch(() => passThrough());
-    } catch {
+        headers: headersWithContentLength(params?.request?.headers, fixed),
+      }).catch((err) => {
+        console.warn('[web] phone rewrite continue failed', err instanceof Error ? err.message : err);
+        void passThrough();
+      });
+    } catch (err) {
+      console.warn('[web] phone rewrite skipped', err instanceof Error ? err.message : err);
       void passThrough();
     }
   });
@@ -1420,6 +1411,13 @@ async function postWithWebSession(endpoint, body) {
       // ignore
     }
     console.log('[web] me ok; cookies synced to defaultSession:', synced);
+  } else if (!ok && endpoint === 'me' && (status === 403 || status === 401)) {
+    // Stale marker + leftover cookie made the sign-in window skip forever.
+    try {
+      fs.unlinkSync(path.join(app.getPath('userData'), 'web-session-ok'));
+    } catch {
+      // ignore
+    }
   }
   try {
     appendApiLog(app.getPath('userData'), {

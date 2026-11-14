@@ -84,6 +84,15 @@ export function classifyHttpFailure(status: number, message: string): LiveFailur
     return { kind: 'rate-limit', message: message || 'Too many requests', expireSession: false };
   }
   if (status === 403) {
+    // Django / Clubhouse web: dead cookie → "Authentication credentials were not provided."
+    // That is a dead session, not a room permission denial.
+    if (/credential|not provided|unauthori[sz]ed|authentication/i.test(message)) {
+      return {
+        kind: 'auth',
+        message: message || 'Unauthorized',
+        expireSession: true,
+      };
+    }
     const permission = /permission|not allowed|forbidden/i.test(message);
     return {
       kind: permission ? 'permission' : 'unknown',

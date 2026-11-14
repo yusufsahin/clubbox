@@ -14,7 +14,7 @@ import {
   roomAudience,
 } from '../src/api/guards.ts';
 
-test('HTTP 200 success false is a business error and 403 does not expire the session', () => {
+test('HTTP 200 success false is a business error; credential 403 expires the session', () => {
   assert.equal(businessFailure({ success: false, error_message: 'Room is full' }), 'Room is full');
   assert.equal(businessFailure({ success: false }), 'Request failed');
   assert.equal(businessFailure({ success: true }), null);
@@ -26,6 +26,10 @@ test('HTTP 200 success false is a business error and 403 does not expire the ses
   const unknown = classifyHttpFailure(403, 'nope');
   assert.equal(unknown.kind, 'unknown');
   assert.equal(unknown.expireSession, false);
+
+  const deadSession = classifyHttpFailure(403, 'Authentication credentials were not provided.');
+  assert.equal(deadSession.kind, 'auth');
+  assert.equal(deadSession.expireSession, true);
 
   const auth = classifyHttpFailure(401, 'Unauthorized');
   assert.equal(auth.kind, 'auth');

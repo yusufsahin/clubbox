@@ -329,12 +329,22 @@ export function handleAuthExpired(this: ClubboxApp) : void {
     this.stopActivityRefresh();
     this.me = null;
     this.stopAdoptRetry();
-    void electronAPI()?.hideEmbeddedSignIn?.();
-    void clubhouseClient.updateConfig({ webSession: false, useSandbox: false });
-    this.showToast(t('sessionExpired'), '🔑');
-    this.currentTab = 'login';
-    this.render();
-    if (this.guidelinesAccepted()) void this.syncEmbeddedSignIn();
+    // Drop cookies + web-session-ok. Leaving the marker made showEmbeddedSignIn
+    // skip the Clubhouse window while every web_api call returned 403.
+    void (async () => {
+      try {
+        await electronAPI()?.clearWebSession?.();
+      } catch {
+        // Still send the user to login below.
+      }
+      await clubhouseClient.updateConfig({ webSession: false, useSandbox: false });
+      this.showToast(t('sessionExpired'), '🔑');
+      this.currentTab = 'login';
+      this.loginNotice = t('officialSignInWaiting');
+      this.signInWindowSynced = false;
+      this.render();
+      if (this.guidelinesAccepted()) await this.syncEmbeddedSignIn();
+    })();
   }
 
 export async function refreshMe(this: ClubboxApp, options?: { quiet?: boolean }) : Promise<void> {
