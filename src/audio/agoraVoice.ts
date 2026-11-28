@@ -29,6 +29,12 @@ import {
 } from './agoraErrors';
 import { planMicrophoneChange, planPlaybackChange } from './agoraDeviceHotSwap';
 import { ExclusiveAsync } from './agoraLifecycle';
+import {
+  diffSpeakingFlags,
+  SPEAKING_SAMPLE_MS,
+  updateSpeakingHold,
+  type SpeakingHoldState,
+} from './speakingRings';
 
 export interface AgoraJoinOptions {
   isSpeaker: boolean;
@@ -76,7 +82,16 @@ export class AgoraVoiceEngine {
   private isSpeaker: boolean = false;
   private currentChannel: string | null = null;
   private onSpeakerVolumeCallbacks: ((speakers: { uid: string | number; level: number }[]) => void)[] = [];
+  private onSpeakingChangeCallbacks: ((changes: Array<{ uid: string; speaking: boolean }>) => void)[] = [];
   private onRemoteMuteCallbacks: ((report: RemoteMuteReport) => void)[] = [];
+  private joinedUid: number | null = null;
+  private speakingTimer: ReturnType<typeof setInterval> | null = null;
+  private speakingHold = new Map<string, SpeakingHoldState>();
+  private speakingFlags = new Map<string, boolean>();
+  /** volume-indicator fallback levels (uid → 0..1) when track.getVolumeLevel is unavailable. */
+  private volumeFallback = new Map<string, number>();
+  private speakingPaused = false;
+  private visibilityHandler: (() => void) | null = null;
   private onConnectionProblemCallbacks: ((info: AgoraConnectionProblem) => void)[] = [];
   private onReconnectingCallbacks: ((reconnecting: boolean) => void)[] = [];
   private onNeedRejoinCallbacks: ((info: { freshToken: boolean; delayMs: number; kind: AgoraErrorKind }) => void)[] = [];
@@ -463,17 +478,94 @@ export class AgoraVoiceEngine {
         );
       });
 
+      // volume-indicator is fallback only (24.5); rings prefer per-track getVolumeLevel sampling.
       this.client.enableAudioVolumeIndicator();
       this.client.on('volume-indicator', (volumes) => {
-        const mapped = volumes.map((v) => ({
-          uid: v.uid,
-          level: Math.min(1, v.level / 100),
-        }));
+        this.volumeFallback.clear();
+        const mapped = volumes.map((v) => {
+          const level = Math.min(1, v.level / 100);
+          this.volumeFallback.set(String(v.uid), level);
+          return { uid: v.uid, level };
+        });
         this.onSpeakerVolumeCallbacks.forEach((cb) => cb(mapped));
       });
     }
 
     return this.client;
+  }
+
+  private startSpeakingSampler(): void {
+    this.stopSpeakingSampler();
+    this.speakingPaused = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (typeof document !== 'undefined' && !this.visibilityHandler) {
+      this.visibilityHandler = () => {
+        this.speakingPaused = document.visibilityState === 'hidden';
+      };
+      document.addEventListener('visibilitychange', this.visibilityHandler);
+    }
+    this.speakingTimer = setInterval(() => this.tickSpeakingRings(), SPEAKING_SAMPLE_MS);
+  }
+
+  private stopSpeakingSampler(): void {
+    if (this.speakingTimer) {
+      clearInterval(this.speakingTimer);
+      this.speakingTimer = null;
+    }
+    if (this.visibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      this.visibilityHandler = null;
+    }
+    this.speakingHold.clear();
+    this.speakingFlags.clear();
+    this.volumeFallback.clear();
+  }
+
+  private collectSpeakingLevels(): Map<string, number> {
+    const levels = new Map<string, number>();
+    const local = this.processedVoiceTrack ?? this.localAudioTrack;
+    if (local && this.isSpeaker && this.joinedUid != null) {
+      try {
+        levels.set(String(this.joinedUid), local.getVolumeLevel());
+      } catch {
+        // track may be closed mid-tick
+      }
+    }
+    if (this.client) {
+      for (const user of this.client.remoteUsers) {
+        const track = user.audioTrack as IRemoteAudioTrack | undefined;
+        if (!track) continue;
+        try {
+          levels.set(String(user.uid), track.getVolumeLevel());
+        } catch {
+          // ignore
+        }
+      }
+    }
+    // Fallback: uids reported by volume-indicator but missing a live getVolumeLevel.
+    for (const [uid, level] of this.volumeFallback) {
+      if (!levels.has(uid)) levels.set(uid, level);
+    }
+    return levels;
+  }
+
+  private tickSpeakingRings(): void {
+    if (!this.isJoined || this.speakingPaused) return;
+    const now = Date.now();
+    const levels = this.collectSpeakingLevels();
+    const nextFlags = new Map<string, boolean>();
+    for (const [uid, level] of levels) {
+      const hold = updateSpeakingHold(this.speakingHold.get(uid), level, now);
+      this.speakingHold.set(uid, hold);
+      nextFlags.set(uid, hold.speaking);
+    }
+    for (const uid of [...this.speakingHold.keys()]) {
+      if (!levels.has(uid)) this.speakingHold.delete(uid);
+    }
+    const changes = diffSpeakingFlags(this.speakingFlags, nextFlags);
+    this.speakingFlags = new Map([...nextFlags].filter(([, speaking]) => speaking));
+    if (changes.length) {
+      this.onSpeakingChangeCallbacks.forEach((cb) => cb(changes));
+    }
   }
 
   public async join(
@@ -512,9 +604,11 @@ export class AgoraVoiceEngine {
       await client.setClientRole(options.isSpeaker ? 'host' : 'audience');
       await client.join(this.appId, channelName, token, uid);
       this.isJoined = true;
+      this.joinedUid = uid;
       this.currentChannel = channelName;
       this.joinedAtMs = Date.now();
       void audioEngine.ensureAudioContext();
+      this.startSpeakingSampler();
 
       await this.syncRemoteUsers();
 
@@ -936,8 +1030,10 @@ export class AgoraVoiceEngine {
         console.warn('[AgoraRTC] Channel leave failed:', err);
       }
     }
+    this.stopSpeakingSampler();
     this.isJoined = false;
     this.isSpeaker = false;
+    this.joinedUid = null;
     this.currentChannel = null;
     this.nativeMuteSignalling = false;
     this.clearReconnectTimer();
@@ -989,6 +1085,14 @@ export class AgoraVoiceEngine {
     this.onSpeakerVolumeCallbacks.push(cb);
     return () => {
       this.onSpeakerVolumeCallbacks = this.onSpeakerVolumeCallbacks.filter((c) => c !== cb);
+    };
+  }
+
+  /** Diff-only speaking ring updates (24.5). */
+  public onSpeakingChanges(cb: (changes: Array<{ uid: string; speaking: boolean }>) => void): () => void {
+    this.onSpeakingChangeCallbacks.push(cb);
+    return () => {
+      this.onSpeakingChangeCallbacks = this.onSpeakingChangeCallbacks.filter((c) => c !== cb);
     };
   }
 

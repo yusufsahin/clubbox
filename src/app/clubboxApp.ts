@@ -370,18 +370,14 @@ export class ClubboxApp {
       this.handleRecordingStateChange(isRec, blobUrl);
     });
 
-    // Hook Agora remote speaker volume indicator
-    agoraVoice.onVolumeLevels((speakers) => {
-      speakers.forEach((s) => {
-        const card = document.querySelector(`[data-user-id="${s.uid}"]`);
-        if (card) {
-          if (s.level > 0.15) {
-            card.classList.add('speaking');
-          } else {
-            card.classList.remove('speaking');
-          }
-        }
-      });
+    // Speaking rings: per-track sample + hold (24.5); only toggle changed avatars (no full re-render).
+    agoraVoice.onSpeakingChanges((changes) => {
+      for (const { uid, speaking } of changes) {
+        const card = document.querySelector(`[data-user-id="${uid}"]`);
+        if (!card) continue;
+        if (speaking) card.classList.add('speaking');
+        else card.classList.remove('speaking');
+      }
     });
 
     // Mute badges: Agora uid = Clubhouse user_id (not PubNub). Same room-update path as PubNub stage events.

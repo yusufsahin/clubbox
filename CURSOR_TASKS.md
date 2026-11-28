@@ -27,7 +27,7 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
 - [x] 29.2 — apply live-check-2026-11-29 (partial session: join/leave/audio/music)
 - [x] 27.2 — IPC and CSP review
-- [ ] 24.5 — speaking indicators
+- [x] 24.5 — speaking indicators
 - [ ] 24.7 — noise suppression
 - Phase 30: Won't for now — live-check 2026-11-29 saw no community moderation 2xx on `/web_api/` (checklist M*/S* NOT SEEN).
 - **Parked (owner, 2026-11-29) — do not start:** Phase 28 (file split; do a split only when a task above must touch
