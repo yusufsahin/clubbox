@@ -863,12 +863,17 @@ function ensurePubNubClient() {
     },
     onStatus: (status) => {
       if (status?.reconnecting || status?.connected === false) {
+        // Shapes only — never log the subscribe URL (contains sub key + auth token).
+        const httpStatus = typeof status?.httpStatus === 'number' ? status.httpStatus : 0;
+        const reason = typeof status?.reason === 'string' && status.reason
+          ? status.reason
+          : (status?.reconnecting ? 'reconnecting' : 'disconnected');
         logRealtimeShape({
           endpoint: 'pubnub_status',
           path: 'pubnub_status',
           ok: !!status?.connected,
-          status: status?.connected ? 200 : 0,
-          error: status?.reconnecting ? 'reconnecting' : 'disconnected',
+          status: status?.connected ? 200 : (httpStatus || 0),
+          error: reason,
           kind: 'realtime',
         });
       }

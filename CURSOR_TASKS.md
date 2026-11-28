@@ -17,7 +17,8 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 24.2 — reconnect + quality
 - [x] 24.3 — token lifecycle
 - [x] 24.6 — leave on quit/suspend
-- [ ] 26.1 → 26.2 — PubNub drop reasons, auth recovery
+- [x] 26.1 — PubNub drop reasons
+- [ ] 26.2 — PubNub auth recovery
 - [ ] 27.1 — sandbox the sign-in windows
 - [ ] 25.1, 25.3, 25.4 — docs re-baseline, voice cleanup, api-log retention
 - [ ] 24.4 — device hot-swap
@@ -98,9 +99,9 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **25.2**, **24.1b**, **24.2**, **24.3**, **24.6** — + quit/close await leave (2 s), suspend/resume, ExclusiveAsync join gate. Manual: confirm quit mid-room removes you from others' stage.
-- Next: 26.1.
-- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2 unplug, 24.3 token, 24.6 ghost check.
+- Done: **25.2** … **24.6**, **26.1** — PubNub drop reasons (`http_<n>` / invalid_json / network / timeout / aborted) in api-log. Unit 31+226, BDD 197/1141 green.
+- Next: 26.2 (PubNub auth recovery).
+- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2, 24.3, 24.6 ghost check.
 - Questions: Q-25.2; Q-24.2; Q-19.
 
 ### Questions for the owner

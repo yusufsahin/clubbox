@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPubNubClient } = require('./pubnubClient.cjs');
+const { createPubNubClient, classifyPubNubDrop } = require('./pubnubClient.cjs');
 
 // PubNub /v2/subscribe answers { t: { t: timetoken, r: region }, m: [ { c: channel, d: payload } ] }.
 function v2(timetoken, region, messages) {
@@ -90,5 +90,46 @@ test('resubscribe does not start a second concurrent long-poll', async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(maxInflight, 1, 'only one PubNub long-poll at a time');
   while (gate.length) gate.shift()();
+  client.stop();
+});
+
+test('classifyPubNubDrop maps every drop reason', () => {
+  assert.deepEqual(classifyPubNubDrop(new Error('PubNub HTTP 403')), { reason: 'http_403', httpStatus: 403 });
+  assert.deepEqual(classifyPubNubDrop(new Error('PubNub HTTP 500')), { reason: 'http_500', httpStatus: 500 });
+  assert.deepEqual(classifyPubNubDrop(new Error('PubNub invalid JSON')), { reason: 'invalid_json', httpStatus: 0 });
+  assert.deepEqual(classifyPubNubDrop(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })), {
+    reason: 'aborted',
+    httpStatus: 0,
+  });
+  assert.deepEqual(classifyPubNubDrop(Object.assign(new Error('request timed out'), { name: 'TimeoutError' })), {
+    reason: 'timeout',
+    httpStatus: 0,
+  });
+  assert.deepEqual(classifyPubNubDrop(new Error('fetch failed')), { reason: 'network', httpStatus: 0 });
+});
+
+test('scheduleReconnect emits reason and httpStatus on HTTP failure', async () => {
+  const statuses = [];
+  let calls = 0;
+  let client;
+  client = createPubNubClient({
+    fetchFn: async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false, status: 403, text: async () => '' };
+      client.stop();
+      return { ok: true, status: 200, text: async () => v2('1', 1, []) };
+    },
+    onMessage: () => {},
+    onStatus: (s) => statuses.push(s),
+  });
+  client.start({ channelId: 'room1', token: 't', origin: 'clubhouse.pubnubapi.com', uuid: '1' }, 'sub-c-test');
+  for (let i = 0; i < 40 && !statuses.some((s) => s.reason === 'http_403'); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const drop = statuses.find((s) => s.reason === 'http_403');
+  assert.ok(drop, `expected http_403 status, got ${JSON.stringify(statuses)}`);
+  assert.equal(drop.httpStatus, 403);
+  assert.equal(drop.reconnecting, true);
+  assert.equal(drop.connected, false);
   client.stop();
 });

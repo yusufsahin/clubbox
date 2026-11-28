@@ -1,6 +1,29 @@
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 32000, 60000];
 
 /**
+ * Classify a PubNub poll failure for api-log (shapes only — no URLs).
+ * reason: http_<n> | invalid_json | network | timeout | aborted
+ */
+function classifyPubNubDrop(err) {
+  const message = err instanceof Error ? err.message : String(err || '');
+  const http = /^PubNub HTTP (\d{3})$/.exec(message);
+  if (http) {
+    const httpStatus = Number(http[1]);
+    return { reason: `http_${httpStatus}`, httpStatus };
+  }
+  if (/invalid JSON/i.test(message)) {
+    return { reason: 'invalid_json', httpStatus: 0 };
+  }
+  if (err && typeof err === 'object' && (err.name === 'AbortError' || /aborted/i.test(message))) {
+    return { reason: 'aborted', httpStatus: 0 };
+  }
+  if (/timeout|timed out|TimeoutError/i.test(message) || (err && err.name === 'TimeoutError')) {
+    return { reason: 'timeout', httpStatus: 0 };
+  }
+  return { reason: 'network', httpStatus: 0 };
+}
+
+/**
  * Main-process PubNub REST long-poll subscriber (DESIGN §5.1).
  */
 function createPubNubClient(options) {
@@ -29,16 +52,18 @@ function createPubNubClient(options) {
     });
   };
 
-  const scheduleReconnect = (reason) => {
+  const scheduleReconnect = (err) => {
     if (stopped || !config) return;
     const delay = BACKOFF_MS[Math.min(backoffIndex, BACKOFF_MS.length - 1)];
     backoffIndex = Math.min(backoffIndex + 1, BACKOFF_MS.length - 1);
     if (reconnectTimer) clearTimeout(reconnectTimer);
+    const drop = classifyPubNubDrop(err);
     emitStatus({
       connected: false,
       reconnecting: true,
       reconnectDelayMs: delay,
-      reason: reason || undefined,
+      reason: drop.reason,
+      httpStatus: drop.httpStatus,
     });
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
@@ -105,9 +130,12 @@ function createPubNubClient(options) {
       backoffIndex = 0;
       emitStatus({ connected: true, reconnecting: false });
     } catch (err) {
-      if (stopped || controller.signal.aborted) return;
-      const reason = err instanceof Error ? err.message : 'pubnub_error';
-      scheduleReconnect(reason);
+      if (stopped) return;
+      if (controller.signal.aborted) {
+        // Explicit stop/resubscribe abort — not a drop to log as reconnect.
+        return;
+      }
+      scheduleReconnect(err);
       return;
     } finally {
       inflight = null;
@@ -169,4 +197,4 @@ function createPubNubClient(options) {
   };
 }
 
-module.exports = { createPubNubClient, BACKOFF_MS };
+module.exports = { createPubNubClient, BACKOFF_MS, classifyPubNubDrop };
