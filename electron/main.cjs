@@ -1608,6 +1608,12 @@ ipcMain.handle('clubbox:pubnub-resubscribe', async (event) => {
   return { ok: true };
 });
 
+ipcMain.handle('clubbox:pubnub-set-paused', async (event, paused) => {
+  if (!isTrustedSender(event)) return { ok: false, reason: 'unauthorized' };
+  ensurePubNubClient().setBackgroundPaused(!!paused);
+  return { ok: true };
+});
+
 ipcMain.handle('clubbox:pubnub-unsubscribe', async (event) => {
   if (!isTrustedSender(event)) return { ok: false };
   ensurePubNubClient().stop();

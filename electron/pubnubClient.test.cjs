@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPubNubClient, classifyPubNubDrop } = require('./pubnubClient.cjs');
+const { createPubNubClient, classifyPubNubDrop, dropSpeakersChannels } = require('./pubnubClient.cjs');
 
 // PubNub /v2/subscribe answers { t: { t: timetoken, r: region }, m: [ { c: channel, d: payload } ] }.
 function v2(timetoken, region, messages) {
@@ -108,7 +108,7 @@ test('classifyPubNubDrop maps every drop reason', () => {
   assert.deepEqual(classifyPubNubDrop(new Error('fetch failed')), { reason: 'network', httpStatus: 0 });
 });
 
-test('scheduleReconnect emits reason and httpStatus on HTTP failure', async () => {
+test('HTTP 403 stops the loop and emits auth once (no tight retry)', async () => {
   const statuses = [];
   let calls = 0;
   let client;
@@ -116,20 +116,90 @@ test('scheduleReconnect emits reason and httpStatus on HTTP failure', async () =
     fetchFn: async () => {
       calls += 1;
       if (calls === 1) return { ok: false, status: 403, text: async () => '' };
-      client.stop();
       return { ok: true, status: 200, text: async () => v2('1', 1, []) };
     },
     onMessage: () => {},
     onStatus: (s) => statuses.push(s),
   });
   client.start({ channelId: 'room1', token: 't', origin: 'clubhouse.pubnubapi.com', uuid: '1' }, 'sub-c-test');
-  for (let i = 0; i < 40 && !statuses.some((s) => s.reason === 'http_403'); i += 1) {
+  for (let i = 0; i < 40 && !statuses.some((s) => s.reason === 'auth'); i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  const drop = statuses.find((s) => s.reason === 'http_403');
-  assert.ok(drop, `expected http_403 status, got ${JSON.stringify(statuses)}`);
+  const drop = statuses.find((s) => s.reason === 'auth');
+  assert.ok(drop, `expected auth status, got ${JSON.stringify(statuses)}`);
   assert.equal(drop.httpStatus, 403);
-  assert.equal(drop.reconnecting, true);
+  assert.equal(drop.reconnecting, false);
   assert.equal(drop.connected, false);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(calls, 1, 'no tight retry loop after 403');
+  assert.equal(statuses.filter((s) => s.reason === 'auth').length, 1);
+  client.stop();
+});
+
+test('dropSpeakersChannels removes channel_speakers.* only', () => {
+  assert.deepEqual(
+    dropSpeakersChannels(['users.1', 'channel_speakers.room', 'channel_all.room']),
+    ['users.1', 'channel_all.room'],
+  );
+});
+
+test('HTTP 400 with channel_speakers drops that channel and retries once', async () => {
+  const statuses = [];
+  const urls = [];
+  let calls = 0;
+  let client;
+  client = createPubNubClient({
+    fetchFn: async (url) => {
+      calls += 1;
+      urls.push(url);
+      if (calls === 1) return { ok: false, status: 400, text: async () => '' };
+      client.stop();
+      return { ok: true, status: 200, text: async () => v2('1', 1, []) };
+    },
+    onMessage: () => {},
+    onStatus: (s) => statuses.push(s),
+  });
+  client.start({
+    channelId: 'room1',
+    channels: ['users.1', 'channel_user.room1.1', 'channel_all.room1', 'channel_speakers.room1'],
+    token: 't',
+    origin: 'clubhouse.pubnubapi.com',
+    uuid: '1',
+  }, 'sub-c-test');
+  for (let i = 0; i < 40 && calls < 2; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(calls >= 2, `expected retry after dropping speakers, calls=${calls}`);
+  assert.ok(statuses.some((s) => s.reason === 'channel_grant'));
+  assert.match(decodeURIComponent(new URL(urls[1]).pathname), /channel_all\.room1/);
+  assert.doesNotMatch(decodeURIComponent(new URL(urls[1]).pathname), /channel_speakers/);
+  client.stop();
+});
+
+test('background pause stops polling until resumed', async () => {
+  let calls = 0;
+  let client;
+  const gate = [];
+  client = createPubNubClient({
+    fetchFn: async () => {
+      calls += 1;
+      await new Promise((resolve) => { gate.push(resolve); });
+      return { ok: true, status: 200, text: async () => v2('1', 1, []) };
+    },
+    onMessage: () => {},
+    onStatus: () => {},
+  });
+  client.start({ channelId: 'room1', token: 't', origin: 'clubhouse.pubnubapi.com', uuid: '1' }, 'sub-c-test');
+  for (let i = 0; i < 40 && gate.length < 1; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(calls, 1);
+  client.setBackgroundPaused(true);
+  while (gate.length) gate.shift()();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const pausedCalls = calls;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls, pausedCalls, 'no polls while paused');
+  client.setBackgroundPaused(false);
+  for (let i = 0; i < 40 && calls <= pausedCalls; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(calls > pausedCalls, 'resumes after unpause');
   client.stop();
 });

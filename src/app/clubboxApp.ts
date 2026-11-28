@@ -197,6 +197,16 @@ export class ClubboxApp {
       // Hub connect/fail toggles shouldPollChat — arm HTTP chat fallback when PubNub is down.
       this.syncChatPolling();
     },
+    onUiMessage: (message) => {
+      if (message === 'realtime-auth-refresh') {
+        const banner = document.getElementById('realtime-banner');
+        if (banner) {
+          banner.hidden = false;
+          banner.textContent = t('realtimeAuthRefresh');
+        }
+        this.showToast(t('realtimeAuthRefresh'), '🔄');
+      }
+    },
     onRoomEnded: () => {
       void this.releaseRoomLocally({ skipServer: true }).then(() => {
         this.afterRoomExit(true, false, true);

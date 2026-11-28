@@ -604,6 +604,7 @@ export const en = {
   endedRoom: 'Room ended',
   roomEndedByHost: 'The room has ended',
   realtimeReconnecting: 'Reconnecting…',
+  realtimeAuthRefresh: 'Live updates need a refresh — press Ctrl+P',
   messageFilterAll: 'All',
   messageFilterHouse: 'House',
   messageFilterVm: 'Voice messages',

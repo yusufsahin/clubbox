@@ -606,6 +606,7 @@ export const tr: Record<MessageKey, string> = {
   endedRoom: 'Oda bitti',
   roomEndedByHost: 'Oda sona erdi',
   realtimeReconnecting: 'Yeniden bağlanıyor…',
+  realtimeAuthRefresh: 'Canlı güncelleme için yenile — Ctrl+P',
   messageFilterAll: 'Tümü',
   messageFilterHouse: 'Kulüp',
   messageFilterVm: 'Sesli mesaj',

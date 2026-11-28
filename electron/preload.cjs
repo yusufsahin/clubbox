@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pubnubSubscribe: (params) => ipcRenderer.invoke('clubbox:pubnub-subscribe', params),
   pubnubResubscribe: () => ipcRenderer.invoke('clubbox:pubnub-resubscribe'),
   pubnubUnsubscribe: () => ipcRenderer.invoke('clubbox:pubnub-unsubscribe'),
+  pubnubSetPaused: (paused) => ipcRenderer.invoke('clubbox:pubnub-set-paused', paused),
   ensureRealtimeConfig: () => ipcRenderer.invoke('clubbox:ensure-realtime-config'),
   connectionStatus: () => ipcRenderer.invoke('clubbox:connection-status'),
   micAccessStatus: () => ipcRenderer.invoke('clubbox:mic-access-status'),

@@ -21,6 +21,7 @@ export type ElectronAPI = {
   pubnubSubscribe?: (params: PubNubSubscribeParams) => Promise<{ ok: boolean; reason?: string }>;
   pubnubResubscribe?: () => Promise<{ ok: boolean }>;
   pubnubUnsubscribe?: () => Promise<{ ok: boolean }>;
+  pubnubSetPaused?: (paused: boolean) => Promise<{ ok: boolean }>;
   ensureRealtimeConfig?: () => Promise<{ ok: boolean; reason?: string; hasKeys?: boolean }>;
   connectionStatus?: () => Promise<{
     ok: boolean;

@@ -18,7 +18,7 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 24.3 — token lifecycle
 - [x] 24.6 — leave on quit/suspend
 - [x] 26.1 — PubNub drop reasons
-- [ ] 26.2 — PubNub auth recovery
+- [x] 26.2 — PubNub auth recovery
 - [ ] 27.1 — sandbox the sign-in windows
 - [ ] 25.1, 25.3, 25.4 — docs re-baseline, voice cleanup, api-log retention
 - [ ] 24.4 — device hot-swap
@@ -99,15 +99,16 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **25.2** … **24.6**, **26.1** — PubNub drop reasons (`http_<n>` / invalid_json / network / timeout / aborted) in api-log. Unit 31+226, BDD 197/1141 green.
-- Next: 26.2 (PubNub auth recovery).
+- Done: **25.2** … **26.2** — PubNub auth stop + me token refresh (5 min cooldown), channel_speakers drop on 400, background pause when hidden>2min off-room. Unit + BDD green.
+- Next: 27.1 (sandbox sign-in windows).
 - Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2, 24.3, 24.6 ghost check.
-- Questions: Q-25.2; Q-24.2; Q-19.
+- Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
 
 ### Questions for the owner
 
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
 - **Q-24.2 (2026-11-29) — network drop BDD?** `room_listener.feature` has no "network drop reconnects" scenario. 24.2 covered `planConnectionDrop` in unit tests. Add the BDD scenario, or keep unit-only?
+- **Q-26.2 (2026-11-29) — PubNub 403 BDD?** `room_realtime.feature` has no auth-recovery scenario. 26.2 covered 403/400/pause in `pubnubClient.test.cjs`; `FakePubNub.simulateAuthFailureOnce` is ready. Add a BDD scenario, or keep unit-only?
 - **Q-23 (2026-11-29) — does live room audio work today?** Answered 2026-11-29: **yes, live room audio works** (web SDK path). 23.3, 23.4, 23.6, 23.7, 23.8 are closed as "web path, decided — not needed". 23.5 (rooms with is_web_listening_enabled=false) stays optional and unscheduled. Phase 24 runs on the web path only; ignore every "Native equivalent" line.
 - **Q-31 (2026-11-29) — mobile API spike.** Approved by the owner ("evet", 2026-11-29). Known blocker to check first: clubhouse-py's `complete_phone_number_auth` body has `rc_token` (reCAPTCHA), `safety_net_nonce`, `safety_net_response`, sent as null. If the server now rejects sign-in without them, Phase 31 ends as "Won't" — the agent must not build reCAPTCHA or attestation workarounds. Use a spare Clubhouse account for the first sign-in if you have one (the phone app may be signed out).
 - **Q-19 (2026-11-29) — pads without an external device.** 24.1b makes pads reach the room through a mixed extras track. If 24.1b's measurement (G-21) proves custom tracks stay silent, choose: (a) remove Sounds from the room bar (feature change by the owner), or (b) keep pads as "local only" with a visible label.
