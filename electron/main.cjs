@@ -20,6 +20,7 @@ const { runStartupTriage } = require('./apiTriage.cjs');
 const { createBundleCrawler } = require('./bundleCrawler.cjs');
 const { createPubNubClient } = require('./pubnubClient.cjs');
 const { cookieLooksLikeSession, pathLooksSignedIn, urlLooksSignedIn } = require('./webSessionSignals.cjs');
+const { mainWindowPrefs, signInWindowPrefs, signInPopupPrefs } = require('./windowPrefs.cjs');
 
 const REQUEST_TIMEOUT_MS = 20000;
 const DEV_SERVER_ORIGIN = 'http://localhost:5173';
@@ -196,11 +197,7 @@ function createWindow() {
     autoHideMenuBar: true,
     center: true,
     show: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-    },
+    webPreferences: mainWindowPrefs(path.join(__dirname, 'preload.cjs')),
   });
 
   const allowMediaFor = (webContents) => {
@@ -704,6 +701,7 @@ async function showEmbeddedSignIn() {
   // Independent BrowserWindow (no parent) — same shape as the API recorder.
   // A parented/narrow window hit WidgetHost errors and never reached complete_phone.
   // Concurrent showEmbeddedSignIn calls must not create a second window (render races).
+  const signInPreload = path.join(__dirname, 'signinPreload.cjs');
   signInWindow = new BrowserWindow({
     show: true,
     width: 1100,
@@ -711,14 +709,7 @@ async function showEmbeddedSignIn() {
     modal: false,
     title: 'Clubhouse',
     autoHideMenuBar: true,
-    webPreferences: {
-      session: session.defaultSession,
-      preload: path.join(__dirname, 'signinPreload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: false,
-      backgroundThrottling: false,
-    },
+    webPreferences: signInWindowPrefs(signInPreload, session.defaultSession),
   });
   signInWindow.webContents.setUserAgent(PAGE_UA);
   signInWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -728,13 +719,7 @@ async function showEmbeddedSignIn() {
         overrideBrowserWindowOptions: {
           parent: undefined,
           autoHideMenuBar: true,
-          webPreferences: {
-            session: session.defaultSession,
-            preload: path.join(__dirname, 'signinPreload.cjs'),
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: false,
-          },
+          webPreferences: signInPopupPrefs(signInPreload, session.defaultSession),
         },
       };
     }
@@ -746,6 +731,10 @@ async function showEmbeddedSignIn() {
     } catch {
       // ignore
     }
+    // Same navigate guard as the parent sign-in window (27.1).
+    child.webContents.on('will-navigate', (event, url) => {
+      if (!isSignInAllowedHttps(url)) event.preventDefault();
+    });
   });
   signInWindow.webContents.on('will-navigate', (event, url) => {
     if (!isSignInAllowedHttps(url)) event.preventDefault();

@@ -19,7 +19,7 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 24.6 — leave on quit/suspend
 - [x] 26.1 — PubNub drop reasons
 - [x] 26.2 — PubNub auth recovery
-- [ ] 27.1 — sandbox the sign-in windows
+- [x] 27.1 — sandbox the sign-in windows
 - [ ] 25.1, 25.3, 25.4 — docs re-baseline, voice cleanup, api-log retention
 - [ ] 24.4 — device hot-swap
 - [ ] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
@@ -99,9 +99,9 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **25.2** … **26.2** — PubNub auth stop + me token refresh (5 min cooldown), channel_speakers drop on 400, background pause when hidden>2min off-room. Unit + BDD green.
-- Next: 27.1 (sandbox sign-in windows).
-- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2, 24.3, 24.6 ghost check.
+- Done: **25.2** … **27.1** — sign-in + popups `sandbox:true`, `windowPrefs.cjs` + unit tests; sandbox-smoke e2e green. Manual: owner should try TR phone sign-in once.
+- Next: 25.1 → 25.3 → 25.4.
+- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2, 24.3, 24.6 ghost, 27.1 TR sign-in.
 - Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
 
 ### Questions for the owner
