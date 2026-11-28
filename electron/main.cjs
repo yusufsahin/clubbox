@@ -8,6 +8,7 @@ const {
   Notification,
   nativeTheme,
   systemPreferences,
+  powerMonitor,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -284,9 +285,62 @@ function createWindow() {
   mainWindow.show();
   mainWindow.focus();
 
+  // Await renderer Agora leave (2 s cap) so quit/close does not leave ghost speakers (24.6).
+  mainWindow.on('close', (event) => {
+    if (lifecycleAllowClose || lifecycleBusy) return;
+    event.preventDefault();
+    void runLifecycleLeave('close').then(() => {
+      lifecycleAllowClose = true;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    });
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+}
+
+const LIFECYCLE_LEAVE_CAP_MS = 2000;
+let lifecycleAllowClose = false;
+let lifecycleBusy = false;
+let lifecycleQuitting = false;
+
+function askRendererLifecycle(action) {
+  return new Promise((resolve) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      resolve({ ok: false, reason: 'no-window' });
+      return;
+    }
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ipcMain.removeListener('clubbox:lifecycle-done', onDone);
+      resolve(result);
+    };
+    const onDone = (event, payload) => {
+      if (!isTrustedSender(event)) return;
+      finish(payload && typeof payload === 'object' ? payload : { ok: true });
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), LIFECYCLE_LEAVE_CAP_MS);
+    ipcMain.on('clubbox:lifecycle-done', onDone);
+    try {
+      mainWindow.webContents.send('clubbox:lifecycle', { action });
+    } catch {
+      finish({ ok: false, reason: 'send-failed' });
+    }
+  });
+}
+
+async function runLifecycleLeave(action) {
+  if (lifecycleBusy) return { ok: false, reason: 'busy' };
+  lifecycleBusy = true;
+  try {
+    return await askRendererLifecycle(action);
+  } finally {
+    lifecycleBusy = false;
+  }
 }
 
 const SHORTCUT_ACTIONS = ['mute', 'clip', 'pad1', 'pad2', 'pad3', 'pad4', 'pad5', 'pad6', 'pad7', 'pad8', 'pad9'];
@@ -1616,6 +1670,18 @@ if (!hasSingleInstanceLock) {
   });
 }
 
+app.on('before-quit', (event) => {
+  if (lifecycleQuitting || lifecycleBusy) return;
+  // Window-close path already awaited leave; nothing left to flush.
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  event.preventDefault();
+  void runLifecycleLeave('quit').then(() => {
+    lifecycleQuitting = true;
+    lifecycleAllowClose = true;
+    app.quit();
+  });
+});
+
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
 });
@@ -1631,6 +1697,24 @@ app.whenReady().then(() => {
   startRecorderIfAllowed(process.argv);
   // Returning signed-in users never reopen /signin — still need PubNub/Agora keys in userData.
   scheduleBundleCrawl();
+
+  // Suspend: drop Agora only. Resume: renderer rejoins with a fresh token (24.6).
+  powerMonitor.on('suspend', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      mainWindow.webContents.send('clubbox:lifecycle', { action: 'suspend' });
+    } catch {
+      // ignore
+    }
+  });
+  powerMonitor.on('resume', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      mainWindow.webContents.send('clubbox:lifecycle', { action: 'resume' });
+    } catch {
+      // ignore
+    }
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

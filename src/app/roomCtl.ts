@@ -8,6 +8,7 @@ import { readUserCapabilities, roomControlFlags } from '../api/roomControls.ts';
 import { roomSync } from '../api/roomSync.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { agoraVoice } from '../audio/agoraVoice.ts';
+import { AGORA_LEAVE_QUIT_CAP_MS, raceWithTimeout } from '../audio/agoraLifecycle.ts';
 import type { CHChannelDetail, CHChatMessage } from '../api/types.ts';
 import { t } from '../i18n/index.ts';
 import { closePingPanel, mountPingPanel, refreshPingPanel } from '../ui/components/pingPanel.ts';
@@ -31,20 +32,41 @@ function reportMicFailure(app: ClubboxApp): void {
 
 
 export function handleBeforeUnload(this: ClubboxApp) : void {
-    const channel = this.currentChannel;
-    this.roomSession = finishLeave(this.roomSession);
-    this.joinInFlight = false;
-    this.stopRoomPresence();
-    audioEngine.stopRecording();
-    audioEngine.armClip(false);
-    audioEngine.stopMicrophone();
-    audioEngine.releaseExternal();
-    void agoraVoice.leave();
-    if (!channel || !clubhouseClient.supports('leave_channel')) return;
-    void clubhouseClient.leaveChannel(this.channelApiId(channel)).catch(() => {
-      // Page is going away; the leave request is best-effort.
-    });
+    void this.handleLifecycleEvent({ action: 'quit' });
   }
+
+/**
+ * 24.6 lifecycle: quit/close → leave room (Agora + leave_channel, 2 s cap in main);
+ * suspend → Agora leave only; resume → fresh-token rejoin if still in a room.
+ */
+export async function handleLifecycleEvent(
+  this: ClubboxApp,
+  payload: { action?: string },
+): Promise<boolean> {
+  const action = String(payload?.action || '');
+  if (action === 'suspend') {
+    if (agoraVoice.getIsJoined()) {
+      await agoraVoice.leave();
+      this.audioConnected = false;
+    }
+    return true;
+  }
+  if (action === 'resume') {
+    if (this.currentChannel && this.me && !clubhouseClient.getConfig().useSandbox) {
+      void this.rejoinAgoraAfterDrop(true);
+    }
+    return true;
+  }
+  if (action === 'quit' || action === 'close') {
+    await raceWithTimeout(
+      this.leaveRoom({ silent: true }).catch(() => undefined),
+      AGORA_LEAVE_QUIT_CAP_MS,
+      undefined,
+    );
+    return true;
+  }
+  return true;
+}
 
 export function startRoomPresence(this: ClubboxApp, channelId: string) : void {
     this.stopRoomPresence();
@@ -1110,6 +1132,7 @@ export function stageControlFlags(app: ClubboxApp) {
 
 export function wireRoomCtl(proto: ClubboxApp): void {
   proto.handleBeforeUnload = handleBeforeUnload;
+  proto.handleLifecycleEvent = handleLifecycleEvent;
   proto.startRoomPresence = startRoomPresence;
   proto.stopChatPolling = stopChatPolling;
   proto.syncChatPolling = syncChatPolling;

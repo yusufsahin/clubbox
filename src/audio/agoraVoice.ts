@@ -27,6 +27,7 @@ import {
   type AgoraErrorKind,
   type ReconnectPolicy,
 } from './agoraErrors';
+import { ExclusiveAsync } from './agoraLifecycle';
 
 export interface AgoraJoinOptions {
   isSpeaker: boolean;
@@ -94,6 +95,8 @@ export class AgoraVoiceEngine {
   private joinedAtMs = 0;
   private onTokenWillExpireCallbacks: (() => void)[] = [];
   private onTokenDidExpireCallbacks: (() => void)[] = [];
+  /** Serialize join/leave so a second join awaits the previous leave (24.6). */
+  private readonly sessionGate = new ExclusiveAsync();
 
   // Same default as ClubhouseConfig.agoraAppId. See docs/api/realtime.md.
   public appId: string = '938de3e8055e42b281bb8c6f69c21f78';
@@ -377,12 +380,21 @@ export class AgoraVoiceEngine {
     uid: number,
     options: AgoraJoinOptions,
   ): Promise<boolean> {
+    return this.sessionGate.run(() => this.joinExclusive(channelName, token, uid, options));
+  }
+
+  private async joinExclusive(
+    channelName: string,
+    token: string,
+    uid: number,
+    options: AgoraJoinOptions,
+  ): Promise<boolean> {
     try {
       const AgoraRTC = await this.loadSdk();
       const client = this.initClient(AgoraRTC);
 
       if (this.isJoined) {
-        await this.leave();
+        await this.leaveExclusive();
       }
 
       const configuredAppId = clubhouseClient.getConfig().agoraAppId;
@@ -438,7 +450,7 @@ export class AgoraVoiceEngine {
         `${kind};${code}`,
       );
       try {
-        await this.leave();
+        await this.leaveExclusive();
       } catch {
         // Leave is best-effort after a failed join.
       }
@@ -800,6 +812,10 @@ export class AgoraVoiceEngine {
   }
 
   public async leave(): Promise<void> {
+    return this.sessionGate.run(() => this.leaveExclusive());
+  }
+
+  private async leaveExclusive(): Promise<void> {
     try {
       await this.unpublishLocal();
     } catch (err) {

@@ -62,4 +62,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('clubbox:realtime-config', listener);
     return () => ipcRenderer.removeListener('clubbox:realtime-config', listener);
   },
+  onLifecycle: (callback) => {
+    const listener = (_event, payload) => {
+      void Promise.resolve(callback(payload)).then(
+        (ok) => ipcRenderer.send('clubbox:lifecycle-done', { ok: ok !== false }),
+        () => ipcRenderer.send('clubbox:lifecycle-done', { ok: false }),
+      );
+    };
+    ipcRenderer.on('clubbox:lifecycle', listener);
+    return () => ipcRenderer.removeListener('clubbox:lifecycle', listener);
+  },
 });

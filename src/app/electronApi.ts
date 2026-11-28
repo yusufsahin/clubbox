@@ -52,6 +52,8 @@ export type ElectronAPI = {
     promotions?: string[];
     failures?: Array<{ endpoint: string; status: number; error?: string; bodyKeys?: string[] }>;
   }>;
+  /** Main → renderer lifecycle (quit/close/suspend/resume). Return false only on hard failure. */
+  onLifecycle?: (callback: (payload: { action?: string }) => boolean | void | Promise<boolean | void>) => () => void;
 };
 
 export function electronAPI(): ElectronAPI | null {

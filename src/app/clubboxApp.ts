@@ -314,6 +314,7 @@ export class ClubboxApp {
         agoraVoice.appId = appId;
       });
     });
+    electronAPI()?.onLifecycle?.((payload) => this.handleLifecycleEvent(payload));
 
     const desktop = !!electronAPI()?.isElectron;
     const forceSandbox = electronAPI()?.forceSandbox === true;

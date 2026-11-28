@@ -84,6 +84,7 @@ export type ClubboxAppCtlMethods = {
   sendPrivateMessage: typeof profileCtl.sendPrivateMessage;
   findKnownUser: typeof profileCtl.findKnownUser;
   handleBeforeUnload: typeof roomCtl.handleBeforeUnload;
+  handleLifecycleEvent: typeof roomCtl.handleLifecycleEvent;
   startRoomPresence: typeof roomCtl.startRoomPresence;
   stopChatPolling: typeof roomCtl.stopChatPolling;
   syncChatPolling: typeof roomCtl.syncChatPolling;
