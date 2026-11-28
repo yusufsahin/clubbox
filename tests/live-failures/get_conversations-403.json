@@ -1,0 +1,9 @@
+{
+  "endpoint": "get_conversations",
+  "status": 403,
+  "bodyKeys": [
+    "is_private_only"
+  ],
+  "error": "Authentication credentials were not provided.",
+  "evidence": "observed"
+}

@@ -66,3 +66,8 @@ Mute and "speaking" state come from Agora (remote audio mute / volume), not PubN
 The mobile app's action list also names `make_channel_public`, `make_channel_social`, `change_handraise_settings`, `uninvite_speaker`, `reject_speaker_invite`, `accept_speaker_invite`, `mute_speaker` and others; their payloads are unknown and are logged to API Health as unknown types until seen live.
 
 The production PubNub keys and Agora app id are the config block with a live Stripe key in the bundle; clubhouse-py's constants (`AGORA_KEY`, `PUBNUB_*_KEY`) match that block.
+
+## Seen live, not handled
+
+- `cumulative_count_update` keys: action, channel, num_ever
+- `update_speaker_call_status` keys: action, audio_profile, channel, is_on_call, user_id

@@ -1,0 +1,7 @@
+{
+  "endpoint": "get_group_suggested_invites",
+  "status": 403,
+  "bodyKeys": [],
+  "error": "Authentication credentials were not provided.",
+  "evidence": "observed"
+}
