@@ -512,6 +512,7 @@ export const en = {
   systemDefault: 'System default',
   outputUnsupported: 'This browser cannot choose an output device.',
   unnamedDevice: 'Device',
+  microphoneChangedTo: 'Microphone changed to {label}',
   micLevel: 'Mic level',
   hearMyself: 'Hear myself',
   speakerVolume: 'Their volume',

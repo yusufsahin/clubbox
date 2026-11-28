@@ -27,6 +27,7 @@ import {
   type AgoraErrorKind,
   type ReconnectPolicy,
 } from './agoraErrors';
+import { planMicrophoneChange, planPlaybackChange } from './agoraDeviceHotSwap';
 import { ExclusiveAsync } from './agoraLifecycle';
 
 export interface AgoraJoinOptions {
@@ -96,6 +97,10 @@ export class AgoraVoiceEngine {
   private joinedAtMs = 0;
   private onTokenWillExpireCallbacks: (() => void)[] = [];
   private onTokenDidExpireCallbacks: (() => void)[] = [];
+  private onMicDeviceChangedCallbacks: ((label: string) => void)[] = [];
+  /** Device id last used for createMicrophoneAudioTrack / setDevice (24.4). */
+  private activeMicDeviceId = '';
+  private deviceListenersBound = false;
   /** Serialize join/leave so a second join awaits the previous leave (24.6). */
   private readonly sessionGate = new ExclusiveAsync();
 
@@ -109,7 +114,103 @@ export class AgoraVoiceEngine {
     const AgoraRTC = await this.sdkPromise;
     // Verbose (1) in DEV or when Settings › Advanced › Verbose voice log is on; else WARNING (3).
     AgoraRTC.setLogLevel(agoraDebugEnabled() ? 1 : 3);
+    this.bindDeviceListeners(AgoraRTC);
     return AgoraRTC;
+  }
+
+  private bindDeviceListeners(AgoraRTC: AgoraSdk): void {
+    if (this.deviceListenersBound) return;
+    this.deviceListenersBound = true;
+    try {
+      AgoraRTC.onMicrophoneChanged = (info) => {
+        void this.handleMicrophoneChanged(info);
+      };
+    } catch {
+      // Older SDK builds may lack the setter.
+    }
+    try {
+      AgoraRTC.onPlaybackDeviceChanged = (info) => {
+        void this.handlePlaybackChanged(info);
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  private async handleMicrophoneChanged(info: {
+    state?: string;
+    device?: { deviceId?: string; label?: string };
+  }): Promise<void> {
+    if (!this.isJoined || !this.isSpeaker || !this.localAudioTrack) return;
+    const plan = planMicrophoneChange(
+      {
+        state: String(info?.state || ''),
+        device: { deviceId: String(info?.device?.deviceId || ''), label: info?.device?.label },
+      },
+      this.activeMicDeviceId || audioEngine.getInputDeviceId() || null,
+    );
+    if (plan.action !== 'switch-default') return;
+    const ok = await this.switchMicDevice('');
+    if (!ok) return;
+    let label = 'default';
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mic = devices.find((d) => d.kind === 'audioinput' && (d.deviceId === 'default' || !d.deviceId));
+      const first = devices.find((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'communications');
+      label = mic?.label || first?.label || 'default';
+    } catch {
+      // keep default
+    }
+    this.onMicDeviceChangedCallbacks.forEach((cb) => cb(label));
+  }
+
+  private async handlePlaybackChanged(info: {
+    state?: string;
+    device?: { deviceId?: string; label?: string };
+  }): Promise<void> {
+    const plan = planPlaybackChange(
+      {
+        state: String(info?.state || ''),
+        device: { deviceId: String(info?.device?.deviceId || '') },
+      },
+      audioEngine.getOutputDeviceId() || null,
+    );
+    if (plan.action === 'fallback-default') {
+      audioEngine.setOutputDevice('default');
+    }
+  }
+
+  /**
+   * Switch the published mic without unpublish/republish (24.4).
+   * Empty deviceId → OS default.
+   */
+  public async switchMicDevice(deviceId: string): Promise<boolean> {
+    if (!this.localAudioTrack || !this.isJoined || !this.isSpeaker) return false;
+    const track = this.localAudioTrack as ILocalAudioTrack & {
+      setDevice?: (id: string) => Promise<void>;
+    };
+    if (typeof track.setDevice !== 'function') return false;
+    try {
+      await track.setDevice(deviceId || 'default');
+      this.activeMicDeviceId = deviceId || 'default';
+      audioEngine.setInputDeviceId(this.activeMicDeviceId === 'default' ? '' : this.activeMicDeviceId);
+      try {
+        audioEngine.adoptMicrophoneTrack(this.localAudioTrack.getMediaStreamTrack());
+      } catch {
+        // VU/monitor rewire is best-effort
+      }
+      return true;
+    } catch (err) {
+      console.warn('[AgoraRTC] setDevice failed:', this.formatAgoraError(err));
+      return false;
+    }
+  }
+
+  public onMicDeviceChanged(cb: (label: string) => void): () => void {
+    this.onMicDeviceChangedCallbacks.push(cb);
+    return () => {
+      this.onMicDeviceChangedCallbacks = this.onMicDeviceChangedCallbacks.filter((entry) => entry !== cb);
+    };
   }
 
   public getLastJoinResult(): AgoraJoinResult | null {
@@ -544,6 +645,7 @@ export class AgoraVoiceEngine {
         ANS: micProfile.ANS,
         AGC: micProfile.AGC,
       });
+      this.activeMicDeviceId = micId || 'default';
     } catch (firstErr) {
       if (!micId) throw firstErr;
       console.warn('[AgoraRTC] preferred mic failed — retrying default:', firstErr);
@@ -553,6 +655,7 @@ export class AgoraVoiceEngine {
         ANS: micProfile.ANS,
         AGC: micProfile.AGC,
       });
+      this.activeMicDeviceId = 'default';
     }
 
     await this.client.publish([this.localAudioTrack]);

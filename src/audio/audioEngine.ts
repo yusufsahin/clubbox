@@ -526,6 +526,8 @@ export class AudioEngine {
 
   public setInputDeviceId(deviceId: string): void {
     this.inputDeviceId = deviceId;
+    // Agora owns the live track — switch via localAudioTrack.setDevice (24.4), not a second capture.
+    if (this.micOwnedExternally) return;
     const live = this.micStream?.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
     if (live) void this.restartMicrophone();
   }
@@ -550,7 +552,15 @@ export class AudioEngine {
     try {
       await sink.call(this.ctx, this.outputDeviceId);
     } catch {
-      // The chosen output can disappear between the list and the switch.
+      // The chosen output can disappear between the list and the switch — fall back to default (24.4).
+      if (this.outputDeviceId && this.outputDeviceId !== 'default') {
+        this.outputDeviceId = 'default';
+        try {
+          await sink.call(this.ctx, 'default');
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 

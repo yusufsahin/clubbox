@@ -419,6 +419,9 @@ export class ClubboxApp {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       void this.rejoinAgoraAfterDrop(info.freshToken);
     });
+    agoraVoice.onMicDeviceChanged((label) => {
+      this.showToast(t('microphoneChangedTo', { label }), '🎙️');
+    });
     agoraVoice.onTokenWillExpire(() => {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       void this.renewAgoraToken();
@@ -1024,6 +1027,9 @@ export class ClubboxApp {
     audioEngine.setOutputDevice(this.audioSetupDraft.speakerId);
     this.audioPrefs.outputDeviceId = this.audioSetupDraft.speakerId;
     this.saveAudioPrefs();
+    if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
+      await agoraVoice.switchMicDevice(this.audioSetupDraft.micId);
+    }
     if (this.audioSetupDraft.kind === 'clubbox-mix') {
       await this.setExternalAudioDevice(this.audioSetupDraft.externalId);
     } else {
@@ -1686,6 +1692,15 @@ export class ClubboxApp {
         this.audioPrefs.inputDeviceId = target.value;
         this.saveAudioPrefs();
         audioEngine.setInputDeviceId(target.value);
+        // In-room: setDevice on the live Agora track — no unpublish/republish (24.4).
+        if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
+          void agoraVoice.switchMicDevice(target.value).then((ok) => {
+            if (!ok) return;
+            const select = target as HTMLSelectElement;
+            const label = select.selectedOptions[0]?.textContent || target.value;
+            this.showToast(t('microphoneChangedTo', { label }), '🎙️');
+          });
+        }
       } else if (target.id === 'cfg-output-device') {
         this.audioPrefs.outputDeviceId = target.value;
         this.saveAudioPrefs();

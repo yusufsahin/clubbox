@@ -514,6 +514,7 @@ export const tr: Record<MessageKey, string> = {
   systemDefault: 'Sistem varsayılanı',
   outputUnsupported: 'Bu tarayıcı çıkış cihazı seçemiyor.',
   unnamedDevice: 'Cihaz',
+  microphoneChangedTo: 'Mikrofon değişti: {label}',
   micLevel: 'Mikrofon seviyesi',
   hearMyself: 'Kendimi duy',
   speakerVolume: 'Onun sesi',

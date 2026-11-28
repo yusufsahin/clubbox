@@ -23,7 +23,7 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 25.1 — docs re-baseline
 - [x] 25.3 — voice cleanup
 - [x] 25.4 — api-log retention
-- [ ] 24.4 — device hot-swap
+- [x] 24.4 — device hot-swap
 - [ ] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
 - [ ] last, only if everything above is done: 27.2 → 24.5 → 24.7
 - **Parked (owner, 2026-11-29) — do not start:** Phase 28 (file split; do a split only when a task above must touch
