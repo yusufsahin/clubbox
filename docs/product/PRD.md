@@ -29,7 +29,7 @@ Rules:
 1. Every route has a correct `mutation` flag. Anything that creates, sends, deletes, updates, joins, leaves, pings, reacts, follows, mutes, invites or marks is a mutation.
 2. Circuit breaker per endpoint: the first 404/405 marks the route `unsupported` locally; 2 consecutive 4xx (other than 401/429) disable it for the session; 429 → exponential backoff (1, 2, 4 … 30 min). Every failure is shown in **Settings → API Health** with status, time and a "copy redacted report" button.
 3. Promotion: a `bundle` or `community` route becomes `observed` automatically when the recorder (or the app's own redacted request log, opt-in) records a 2xx.
-4. Never invent a name that is in none of O, B, C. Never use the mobile host (clubhouseapi.com).
+4. Never invent a name that is in none of O, B, C. The mobile host (clubhouseapi.com) is used only through the experimental `mobile` transport of Phase 31 (owner decision 2026-11-29, see §4.10); its routes carry evidence level `mobile` and are never mapped to `/web_api/`.
 5. Contract tests pin the body keys for every `bundle` and `community` route (see §8).
 
 Known body shapes (B unless marked C):
@@ -69,6 +69,8 @@ Realtime: PubNub origin `clubhouse.pubnubapi.com` (B); room message types `chann
 ## 4. Feature catalog
 
 Legend — Today: ✅ works live · ✅* wired (live verification pending) · 🧪 sandbox/UI only · ❌ missing. Evidence: O / B / C / — (none needed, local) / N (no source).
+
+_Catalog re-baselined 2026-11-29 from code; live state per Phase 29._
 
 ### 4.1 Account & app
 
@@ -140,11 +142,11 @@ Legend — Today: ✅ works live · ✅* wired (live verification pending) · �
 | --- | --- | --- | --- | --- | --- | --- |
 | ST-1 | Input/output device, mic gain, monitor | | ✓ | ✅ | — | P0 |
 | ST-2 | Music mode (no AEC/NS/AGC, stereo, headphone warning) | ✓ | ✓ | ✅ | — | P0 |
-| ST-3 | Soundboard: local files, volume, duck button, stop all, hotkeys | | ✓ | ✅ | — | P0 |
+| ST-3 | Soundboard: local files, volume, duck button, stop all, hotkeys | | ✓ | ✅ (pads mix into extras track — G-19; live verify Phase 29) | — | P0 |
 | ST-4 | Recording (opt-in, replays-on rooms, compressed/lossless) | | ✓ | ✅ | — | P1 |
 | ST-5 | Chapters: Ctrl+T adds a timestamp; export YouTube + Spotify chapter file | | ✓ | ✅ | — | P1 |
 | ST-6 | Clip (5–55 s) from local buffer, only when allowed | ✓ | ✓ | ✅ | — | P2 |
-| ST-7 | Voice effects (preview, apply, none) | | ✓ | ✅ | — | P2 |
+| ST-7 | Voice effects (preview, apply, none) | | ✓ | ✅ (applied effect publishes processed mic when speaking — G-20; live verify Phase 29) | — | P2 |
 | ST-8 | Global shortcuts (mute, hand, accept/decline invite, pads) | | ✓ | ✅ | — | P1 |
 | ST-9 | Restream RTMP output | | ✓ | ❌ deferred | — | P3 |
 | ST-10 | Sound pad library in Settings › Sounds (upload, rename, hotkey, volume, local preview, delete); playing happens in the room | | ✓ | ✅ | — | P1 |
@@ -205,6 +207,18 @@ These appear in `create_channel` / `me` responses (`user_capabilities`, `channel
 | NAV-13 | No duplicated page titles | | | ✅ | — | P2 |
 | NAV-14 | No placeholder "??" toast icons | | | ✅ | — | P1 |
 
+### 4.10 Mobile API transport (experiment, owner decision 2026-11-29)
+
+Why: the web client has no moderation, events, profile editing or block/report (docs/api/web-client-methods.md). Clubdeck offered these through the mobile API. Risks accepted by the owner: account action, the phone app being signed out ("one active device"), client impersonation headers.
+
+| ID | Feature | Today | Evidence | Priority |
+| --- | --- | --- | --- | --- |
+| MOB-1 | Feasibility spike: separate sign-in, `mobile` transport, one read-only call | ❌ **Won't** | C (clubhouse-py) | — |
+| MOB-2 | Moderation through mobile: invite/uninvite speaker, mute speaker, make moderator, block from room, end room | ❌ **Won't** | C | — |
+| MOB-3 | Events edit/delete, profile edit, block/unblock/report through mobile | ❌ **Won't** | C | — |
+
+**Measured 2026-11-29 — mobile sign-in is gated by reCAPTCHA; Phase 31 = Won't.** `clubhouseapi.com` is alive and the 2021 build (3389) is rejected with `is_mandatory: true`; the current Android build (1026421 / 23.08.31) is accepted by `check_for_update`. But `start_phone_number_auth` returns `success: true` with a `send_rc_token` field and **no SMS, no voice call, no resend is ever delivered** — the code is withheld until a valid reCAPTCHA token (`rc_token`) is attached. The official app produces that token with Google's invisible reCAPTCHA bound to its own app signature; a third-party client cannot obtain a legitimate token, and generating/faking it is forbidden (Hard rules). So mobile auth is not reachable for Clubbox. Moderation/events/profile stay "Available in the Clubhouse app". If Clubhouse ever ships a web moderation API it comes back via the web session, not here.
+
 ### 4.7 Won't do (and why)
 
 | Item | Reason |
@@ -213,7 +227,7 @@ These appear in `create_channel` / `me` responses (`user_capabilities`, `channel
 | YouTube downloader for sounds | Copyright |
 | Voice assistant that speaks generated answers on stage | Platform-manipulation risk; low value |
 | web_listener_* flow | Requires reCAPTCHA token; Clubbox must not run reCAPTCHA itself |
-| Mobile API (clubhouseapi.com), token sign-in | Off-policy, superseded by web session |
+| Mobile API (clubhouseapi.com), token sign-in | Reopened then closed 2026-11-29 (§4.10): sign-in is gated by reCAPTCHA (`send_rc_token`), the code is never delivered without a valid `rc_token`, and Clubbox must not generate/fake reCAPTCHA or attestation. Off-policy and unreachable. |
 | Followers/following list scraping via guessed paths | No source; guidelines risk |
 | Clubhouse Talk / paid advisor (`talk/*`) | Payments and advisor flows are out of product scope (DX-15) |
 | Unfollow API | Not in the web client; live UI keeps a non-clickable “Following” control (SO-1 decided) |

@@ -20,7 +20,9 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 26.1 — PubNub drop reasons
 - [x] 26.2 — PubNub auth recovery
 - [x] 27.1 — sandbox the sign-in windows
-- [ ] 25.1, 25.3, 25.4 — docs re-baseline, voice cleanup, api-log retention
+- [ ] 25.1 — docs re-baseline
+- [ ] 25.3 — voice cleanup
+- [ ] 25.4 — api-log retention
 - [ ] 24.4 — device hot-swap
 - [ ] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
 - [ ] last, only if everything above is done: 27.2 → 24.5 → 24.7
