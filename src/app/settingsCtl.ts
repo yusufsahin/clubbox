@@ -443,6 +443,7 @@ export function closeCreateModal(this: ClubboxApp) {
 
 export function renderSettingsView(this: ClubboxApp) {
   void this.refreshConnectionStatus();
+  this.syncExtrasStatsPoll();
   return settingsView(
     clubhouseClient.getConfig(),
     this.shortcuts,
@@ -475,6 +476,8 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
   const api = electronAPI();
   const agoraJoined = agoraVoice.getIsJoined();
   const agoraDetail = agoraStatusDetail();
+  if (agoraJoined) agoraVoice.sampleSendStats();
+  const extrasSending = agoraVoice.extrasSendingRecently();
   if (!api?.connectionStatus) {
     this.connectionStatus = {
       webSession: !!clubhouseClient.getConfig().webSession,
@@ -482,6 +485,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       pubnubConnected: this.pubnubSource.isConnected(),
       agoraJoined,
       agoraDetail,
+      extrasSending,
     };
     return;
   }
@@ -493,6 +497,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       pubnubConnected: !!status.pubnubConnected || this.pubnubSource.isConnected(),
       agoraJoined,
       agoraDetail,
+      extrasSending,
     };
     const prev = this.connectionStatus;
     if (
@@ -502,6 +507,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       && prev.pubnubConnected === next.pubnubConnected
       && prev.agoraJoined === next.agoraJoined
       && prev.agoraDetail === next.agoraDetail
+      && prev.extrasSending === next.extrasSending
     ) {
       return;
     }
@@ -514,8 +520,31 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       pubnubConnected: this.pubnubSource.isConnected(),
       agoraJoined,
       agoraDetail,
+      extrasSending,
     };
   }
+}
+
+/** 1 s poll for extras send stats while Settings › Advanced is open and the window is visible. */
+export function syncExtrasStatsPoll(this: ClubboxApp): void {
+  const want = this.currentTab === 'settings'
+    && typeof document !== 'undefined'
+    && document.visibilityState === 'visible';
+  if (!want) {
+    if (this.extrasStatsPoll) {
+      clearInterval(this.extrasStatsPoll);
+      this.extrasStatsPoll = null;
+    }
+    return;
+  }
+  if (this.extrasStatsPoll) return;
+  this.extrasStatsPoll = setInterval(() => {
+    if (this.currentTab !== 'settings' || document.visibilityState !== 'visible') {
+      this.syncExtrasStatsPoll();
+      return;
+    }
+    void this.refreshConnectionStatus();
+  }, 1000);
 }
 
 export function toggleAgoraDebug(this: ClubboxApp, on: boolean): void {
@@ -547,5 +576,6 @@ export function wireSettingsCtl(proto: ClubboxApp): void {
   proto.closeCreateModal = closeCreateModal;
   proto.renderSettingsView = renderSettingsView;
   proto.refreshConnectionStatus = refreshConnectionStatus;
+  proto.syncExtrasStatsPoll = syncExtrasStatsPoll;
   proto.toggleAgoraDebug = toggleAgoraDebug;
 }

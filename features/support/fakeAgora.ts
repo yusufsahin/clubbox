@@ -12,6 +12,8 @@ export class FakeAgora {
   left = false;
   broadcastHasSoundboard = false;
   broadcastHasMic = true;
+  /** Tracks published to Agora after join / pad play (24.1b). */
+  publishedTracks: Array<'mic' | 'extras'> = [];
   republishCount = 0;
   lastEncoder: 'speech_standard' | 'high_quality_stereo' | null = null;
   private muteListeners: ((report: RemoteMuteReport) => void)[] = [];
@@ -19,14 +21,17 @@ export class FakeAgora {
   join(role: 'audience' | 'host', token: string): void {
     this.left = false;
     this.joins.push({ role, token, published: role === 'host' });
+    this.publishedTracks = role === 'host' ? ['mic'] : [];
   }
 
   switchToHost(token: string): void {
     this.joins.push({ role: 'host', token, published: true });
+    if (!this.publishedTracks.includes('mic')) this.publishedTracks.push('mic');
   }
 
   leave(): void {
     this.left = true;
+    this.publishedTracks = [];
   }
 
   republish(isMusicMode: boolean): void {
@@ -37,6 +42,15 @@ export class FakeAgora {
   setBroadcastMix(options: { soundboard: boolean; mic: boolean }): void {
     this.broadcastHasSoundboard = options.soundboard;
     this.broadcastHasMic = options.mic;
+    if (options.soundboard && !this.publishedTracks.includes('extras')) {
+      this.publishedTracks.push('extras');
+    }
+  }
+
+  /** Lazy extras publish after a pad play (mirrors agoraVoice.onPadPlay). */
+  publishExtras(): void {
+    if (!this.publishedTracks.includes('extras')) this.publishedTracks.push('extras');
+    this.broadcastHasSoundboard = true;
   }
 
   lastJoin(): AgoraJoin | undefined {

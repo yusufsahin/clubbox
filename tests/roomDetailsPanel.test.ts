@@ -9,6 +9,7 @@ const base = {
   monitorEnabled: false,
   voiceEffect: 'none',
   voiceEffectOptions: [{ id: 'none', label: 'None' }],
+  voiceEffectsLocalOnly: true,
   spatialAudio: false,
   canMuteAll: false,
   canShare: false,

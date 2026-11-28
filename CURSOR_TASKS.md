@@ -13,7 +13,7 @@ Clubhouse app" unless Phase 29 proves otherwise.
 
 - [x] ~~31.1 mobile API spike~~ — **Won't (measured 2026-11-29): mobile sign-in is reCAPTCHA-gated, see Phase 31 header.** All of Phase 31 is closed; do not start it.
 - [x] 25.2 — classify Agora errors, log level toggle, rename agoraDnsFailed
-- [ ] 24.1b — pads and voice effects reach the room; measure that the extras track sends (G-19…G-21)
+- [x] 24.1b — pads and voice effects reach the room; measure that the extras track sends (G-19…G-21)
 - [ ] 24.2 → 24.3 → 24.6 — reconnect + quality, token lifecycle, leave on quit/suspend
 - [ ] 26.1 → 26.2 — PubNub drop reasons, auth recovery
 - [ ] 27.1 — sandbox the sign-in windows
@@ -96,10 +96,10 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **25.2** — `agoraErrors.ts` classifier + reconnectPolicy; join/connection api-log includes classification; verbose voice log setting; `agoraDnsFailed` → `agoraConnectionLost` / `agoraBanned`; Connection status shows last join detail. Unit 29+219, BDD 197/1141, tsc/lint/build green.
-- Next: 24.1b.
-- Blocked / deferred: ST-9; parked Phase 28/30/23.5.
-- Questions: Q-25.2 (BDD voice-failure scenario) below.
+- Done: **25.2**, **24.1b** — extrasCaptureModeFor pad fallback; lazy extras publish on pad play (+ 60 s silence unpublish); getSendStats + Connection status "Broadcast extras: sending ✓/✗"; voicePublishPlan + processed-custom path gated on G-21; FakeAgora publishedTracks. Unit 29+221, BDD 197/1141 green.
+- Next: 24.2.
+- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live G-21 bitrate not measured here (no room session) — owner: play a pad with no external device and check Settings › Advanced › Broadcast extras.
+- Questions: Q-25.2; Q-19 still open until live "sending ✓" / phone hears pads.
 
 ### Questions for the owner
 
@@ -121,7 +121,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | Order | Task | Status |
 | --- | --- | --- |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
-| 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1 partly (extras track for VB-Cable/system audio); rest Open |
+| 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1 + 24.1b Uygulandı (live G-21 pending owner); 24.2+ open |
 | 0c | **Phase 25 State truth + voice diagnostics** | 25.2 Uygulandı; 25.1 / 25.3 / 25.4 open (after 27.1 per Active order) |
 | 0d | **Phase 26 PubNub robustness** · **Phase 27 Electron hardening** | Open |
 | 0e | **Phase 29 Owner live-verification pass** | Open — 29.1 then STOP |

@@ -127,6 +127,7 @@ export function setupHotkeys(this: ClubboxApp) {
           if (!this.currentChannel || !this.isMeSpeaker()) return;
           e.preventDefault();
           audioEngine.playSoundEffect(fx.id);
+          void agoraVoice.onPadPlay();
           this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
         }
       }
@@ -164,6 +165,7 @@ export function handleGlobalShortcut(this: ClubboxApp, action: string) : void {
     const fx = audioEngine.soundEffects.find((item) => item.hotkey === pad[1]);
     if (!fx) return;
     audioEngine.playSoundEffect(fx.id);
+    void agoraVoice.onPadPlay();
     this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
   }
 

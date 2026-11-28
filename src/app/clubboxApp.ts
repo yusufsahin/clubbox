@@ -224,7 +224,9 @@ export class ClubboxApp {
     pubnubConnected: boolean;
     agoraJoined: boolean;
     agoraDetail: string;
+    extrasSending: boolean;
   } | null = null;
+  extrasStatsPoll: ReturnType<typeof setInterval> | null = null;
   hallwayPrefs: HallwayPrefs = readHallwayPrefs();
   feedNextCursor: string | null = null;
   feedPagesLoaded = 0;
@@ -728,6 +730,7 @@ export class ClubboxApp {
         { id: 'robot', label: t('voiceEffectRobot') },
         { id: 'echo', label: t('voiceEffectEcho') },
       ],
+      voiceEffectsLocalOnly: !agoraVoice.getCustomTrackSends(),
       spatialAudio: this.audioPrefs.spatialAudioEnabled === true,
       canMuteAll: mod && flags.canMuteEveryone,
       canShare: !!safeUrl(this.currentChannel.url),
@@ -819,6 +822,7 @@ export class ClubboxApp {
           { id: 'robot', label: t('voiceEffectRobot') },
           { id: 'echo', label: t('voiceEffectEcho') },
         ],
+        voiceEffectsLocalOnly: !agoraVoice.getCustomTrackSends(),
         spatialAudio: this.audioPrefs.spatialAudioEnabled === true,
         canMuteAll: mod && flags.canMuteEveryone,
         canShare: !!safeUrl(this.currentChannel.url),
@@ -2165,6 +2169,7 @@ export class ClubboxApp {
         const applied = audioEngine.getBroadcastEffect();
         this.audioPrefs.voiceEffectApplied = applied;
         this.saveAudioPrefs();
+        void agoraVoice.syncVoiceEffectPublish();
         this.showToast(t('voiceEffectApply'), '🎙️');
         break;
       }
@@ -2219,6 +2224,7 @@ export class ClubboxApp {
         const id = el.dataset.fxId;
         if (!id) return;
         audioEngine.playSoundEffect(id);
+        void agoraVoice.onPadPlay();
         const fx = audioEngine.soundEffects.find((item) => item.id === id);
         if (fx) this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
         break;

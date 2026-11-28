@@ -63,6 +63,8 @@ export type ConnectionStatusReadout = {
   agoraJoined: boolean;
   /** Last Agora join/result label: "Joined" or "<classification> · <code>". */
   agoraDetail: string;
+  /** Extras track sent bitrate+volume within the last 3 s (G-21). */
+  extrasSending: boolean;
 };
 
 export function settingsView(
@@ -251,6 +253,7 @@ export function settingsView(
           <div class="profile-setting-row"><span>${t('connectionStatusRealtime')}</span><span>${connectionStatus.realtimeKeys ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
           <div class="profile-setting-row"><span>${t('connectionStatusPubNub')}</span><span>${connectionStatus.pubnubConnected ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
           <div class="profile-setting-row"><span>${t('connectionStatusAgora')}</span><span>${connectionStatus.agoraDetail || (connectionStatus.agoraJoined ? t('connectionStatusAgoraJoined') : t('connectionStatusBad'))}</span></div>
+          <div class="profile-setting-row"><span>${t('broadcastExtrasSending')}</span><span>${connectionStatus.extrasSending ? t('broadcastExtrasSendingOk') : t('broadcastExtrasSendingBad')}</span></div>
         </div>
       </div>
       ` : ''}
