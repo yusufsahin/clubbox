@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 const { outputHasLeak } = require('../electron/redact.cjs');
+const { evaluateLiveCheck, formatLiveCheckTable } = require('../electron/liveCheck.cjs');
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -154,18 +155,27 @@ test('live failure ${record.endpoint} ${record.status}', async () => {
     created.push(name);
   }
 
-  // Promote 2xx bundle/community routes
+  // Promote 2xx bundle/community → observed; 404/405 → unsupported (29.1).
   const routes = JSON.parse(readFileSync(routesPath, 'utf8'));
   let routesChanged = false;
+  const unsupported = [];
   for (const record of records) {
     const status = Number(record.status) || 0;
-    if (status < 200 || status >= 300) continue;
     const route = routes[record.endpoint];
     if (!route) continue;
-    if (route.evidence !== 'bundle' && route.evidence !== 'community') continue;
-    route.evidence = 'observed';
-    routesChanged = true;
-    promoted.push(record.endpoint);
+    if (status >= 200 && status < 300) {
+      if (route.evidence !== 'bundle' && route.evidence !== 'community') continue;
+      route.evidence = 'observed';
+      routesChanged = true;
+      promoted.push(record.endpoint);
+      continue;
+    }
+    if ((status === 404 || status === 405)
+      && (route.evidence === 'bundle' || route.evidence === 'community' || route.evidence === 'observed')) {
+      route.evidence = 'unsupported';
+      routesChanged = true;
+      unsupported.push(record.endpoint);
+    }
   }
   if (routesChanged) {
     writeFileSync(routesPath, `${JSON.stringify(routes, null, 2)}\n`, 'utf8');
@@ -175,34 +185,69 @@ test('live failure ${record.endpoint} ${record.status}', async () => {
   }
 
   const uniquePromoted = [...new Set(promoted)];
+  const uniqueUnsupported = [...new Set(unsupported)];
+  const liveCheck = evaluateLiveCheck(records);
+  const liveCheckMd = formatLiveCheckTable(liveCheck);
   const summary = [
     '# API triage',
     '',
     `Log dir: ${logDir}`,
     `New failure tests: ${created.length}`,
     `Promoted routes: ${uniquePromoted.length}`,
+    `Unsupported (404/405): ${uniqueUnsupported.length}`,
     `PubNub notes: ${pubnubNotes.length}`,
     '',
     created.length ? created.map((n) => `- tests/live-failures/${n}.test.ts`).join('\n') : '_No new failure tests_',
     '',
     uniquePromoted.length ? uniquePromoted.map((n) => `- ${n} → observed`).join('\n') : '_No promotions_',
     '',
+    uniqueUnsupported.length ? uniqueUnsupported.map((n) => `- ${n} → unsupported`).join('\n') : '_No unsupported write-backs_',
+    '',
+    liveCheckMd,
   ].join('\n');
   writeFileSync(reportPath, summary, 'utf8');
 
-  const changed = created.length + uniquePromoted.length + pubnubNotes.length;
+  const changed = created.length + uniquePromoted.length + uniqueUnsupported.length + pubnubNotes.length;
   return {
     created,
     promoted: uniquePromoted,
+    unsupported: uniqueUnsupported,
     pubnubNotes,
+    liveCheck,
     changed,
-    message: changed === 0 ? 'NO NEW FAILURES' : `created ${created.length}, promoted ${uniquePromoted.length}`,
+    message: changed === 0 ? 'NO NEW FAILURES' : `created ${created.length}, promoted ${uniquePromoted.length}, unsupported ${uniqueUnsupported.length}`,
   };
 }
 
 function main() {
-  const result = triage();
+  const args = process.argv.slice(2);
+  const sample = args.includes('--sample') || args.includes('--dry-run');
+  const logArg = args.find((a) => a.startsWith('--log='));
+  const logDir = logArg
+    ? logArg.slice('--log='.length)
+    : (sample ? join(ROOT, 'tests/fixtures/api-log') : undefined);
+  let routesPath;
+  let reportPath;
+  let liveDir;
+  if (sample) {
+    const tmp = join(ROOT, 'reports', 'triage-dry');
+    mkdirSync(tmp, { recursive: true });
+    routesPath = join(tmp, 'webApiRoutes.json');
+    writeFileSync(routesPath, readFileSync(join(ROOT, 'electron/webApiRoutes.json'), 'utf8'), 'utf8');
+    reportPath = join(tmp, 'triage.md');
+    liveDir = join(tmp, 'live-failures');
+  }
+  const result = triage({
+    logDir,
+    routesPath,
+    reportPath,
+    liveDir,
+    runDocs: !sample,
+  });
   console.log(result.message);
+  if (result.liveCheck) {
+    console.log(formatLiveCheckTable(result.liveCheck));
+  }
   if (result.changed === 0) console.log('NO NEW FAILURES');
 }
 
