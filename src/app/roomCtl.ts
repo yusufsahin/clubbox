@@ -803,10 +803,38 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
     }
   }
 
-/** After an Agora drop (24.2): optionally refresh the token via join_channel, then rejoin. */
+/** 24.3: fetch a fresh Agora token via join_channel and renewToken in place. */
+export async function renewAgoraToken(this: ClubboxApp): Promise<void> {
+  if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
+  const generation = this.roomSession.generation;
+  const wasMuted = audioEngine.getIsMuted();
+  try {
+    const channelId = this.channelApiId(this.currentChannel);
+    const joined = await clubhouseClient.joinChannel(channelId);
+    if (this.roomSession.generation !== generation || !this.currentChannel) return;
+    const token = joined?.token;
+    if (!token) {
+      console.warn('[Clubbox] token renew: join_channel returned no token');
+      return;
+    }
+    this.currentChannel = { ...this.currentChannel, token };
+    const ok = await agoraVoice.renewToken(token);
+    if (!ok) {
+      // Fall back to full rejoin at will-expire if renew fails.
+      await this.rejoinAgoraAfterDrop(false);
+      if (wasMuted) await agoraVoice.setMuted(true);
+    }
+  } catch (err) {
+    this.reportApiError(err);
+  }
+}
+
+/** After an Agora drop (24.2) or token did-expire (24.3): optionally refresh token, then rejoin. */
 export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean): Promise<void> {
   if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
   const generation = this.roomSession.generation;
+  const wasMuted = audioEngine.getIsMuted();
+  const wantSpeaker = this.isMeSpeaker();
   try {
     if (freshToken) {
       const channelId = this.channelApiId(this.currentChannel);
@@ -817,6 +845,11 @@ export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean
       }
     }
     await this.connectRoomAudio(generation);
+    if (this.roomSession.generation !== generation) return;
+    if (wantSpeaker && agoraVoice.getIsJoined() && !agoraVoice.getIsSpeaker()) {
+      await agoraVoice.promoteToSpeaker();
+    }
+    if (wasMuted) await agoraVoice.setMuted(true);
   } catch (err) {
     this.reportApiError(err);
     this.showToast(t('agoraConnectionLost'), '🔇');
@@ -1118,6 +1151,7 @@ export function wireRoomCtl(proto: ClubboxApp): void {
   proto.joinRoom = joinRoom;
   proto.connectRoomAudio = connectRoomAudio;
   proto.rejoinAgoraAfterDrop = rejoinAgoraAfterDrop;
+  proto.renewAgoraToken = renewAgoraToken;
   proto.releaseRoomLocally = releaseRoomLocally;
   proto.leaveRoom = leaveRoom;
   proto.afterRoomExit = afterRoomExit;

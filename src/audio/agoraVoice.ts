@@ -91,6 +91,9 @@ export class AgoraVoiceEngine {
   private cloudProxyEnabled = false;
   private gatewayFailCount = 0;
   private networkQuality: { uplink: number; downlink: number } = { uplink: 0, downlink: 0 };
+  private joinedAtMs = 0;
+  private onTokenWillExpireCallbacks: (() => void)[] = [];
+  private onTokenDidExpireCallbacks: (() => void)[] = [];
 
   // Same default as ClubhouseConfig.agoraAppId. See docs/api/realtime.md.
   public appId: string = '938de3e8055e42b281bb8c6f69c21f78';
@@ -331,6 +334,24 @@ export class AgoraVoiceEngine {
         };
       });
 
+      this.client.on('token-privilege-will-expire', () => {
+        const minutes = this.joinedAtMs
+          ? Math.round((Date.now() - this.joinedAtMs) / 60_000)
+          : -1;
+        void this.logAgora('agora_token_will_expire', true, 'token', `minutesSinceJoin=${minutes}`);
+        console.warn(`[AgoraRTC] token-privilege-will-expire minutesSinceJoin=${minutes}`);
+        this.onTokenWillExpireCallbacks.forEach((cb) => cb());
+      });
+
+      this.client.on('token-privilege-did-expire', () => {
+        const minutes = this.joinedAtMs
+          ? Math.round((Date.now() - this.joinedAtMs) / 60_000)
+          : -1;
+        void this.logAgora('agora_token_did_expire', false, 'token', `minutesSinceJoin=${minutes}`);
+        console.warn(`[AgoraRTC] token-privilege-did-expire minutesSinceJoin=${minutes}`);
+        this.onTokenDidExpireCallbacks.forEach((cb) => cb());
+      });
+
       this.client.on('exception', (e: { code?: number; msg?: string; uid?: string | number }) => {
         console.warn(
           `[AgoraRTC] exception code=${String(e?.code ?? '')} msg=${String(e?.msg ?? '')} uid=${String(e?.uid ?? '')}`,
@@ -378,6 +399,7 @@ export class AgoraVoiceEngine {
       await client.join(this.appId, channelName, token, uid);
       this.isJoined = true;
       this.currentChannel = channelName;
+      this.joinedAtMs = Date.now();
       void audioEngine.ensureAudioContext();
 
       await this.syncRemoteUsers();
@@ -800,6 +822,7 @@ export class AgoraVoiceEngine {
     this.nativeMuteSignalling = false;
     this.clearReconnectTimer();
     this.reconnectAttempt = 0;
+    this.joinedAtMs = 0;
     this.onReconnectingCallbacks.forEach((cb) => cb(false));
     audioEngine.onExternalSendLevel = null;
   }
@@ -875,6 +898,34 @@ export class AgoraVoiceEngine {
     return () => {
       this.onNeedRejoinCallbacks = this.onNeedRejoinCallbacks.filter((c) => c !== cb);
     };
+  }
+
+  public onTokenWillExpire(cb: () => void): () => void {
+    this.onTokenWillExpireCallbacks.push(cb);
+    return () => {
+      this.onTokenWillExpireCallbacks = this.onTokenWillExpireCallbacks.filter((c) => c !== cb);
+    };
+  }
+
+  public onTokenDidExpire(cb: () => void): () => void {
+    this.onTokenDidExpireCallbacks.push(cb);
+    return () => {
+      this.onTokenDidExpireCallbacks = this.onTokenDidExpireCallbacks.filter((c) => c !== cb);
+    };
+  }
+
+  /** Renew the Agora RTC token in-place (24.3). */
+  public async renewToken(token: string): Promise<boolean> {
+    if (!this.client || !this.isJoined || !token) return false;
+    try {
+      await this.client.renewToken(token);
+      void this.logAgora('agora_token_renew', true, 'token', `tokenLen=${token.length}`);
+      return true;
+    } catch (err) {
+      console.warn('[AgoraRTC] renewToken failed:', this.formatAgoraError(err));
+      void this.logAgora('agora_token_renew', false, 'token', 'renew_failed');
+      return false;
+    }
   }
 
   public getNetworkQuality(): { uplink: number; downlink: number } {

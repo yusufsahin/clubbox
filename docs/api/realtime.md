@@ -12,7 +12,7 @@ No PubNub HTTP calls captured yet.
 
 ## Agora URLs
 
-No Agora token-refresh endpoint was captured. The app does not invent one. When live audio fails to connect, it says so and asks you to leave and join again after that request is recorded.
+No dedicated Agora token-refresh endpoint was captured. Clubbox renews the RTC token by calling the observed `join_channel` route again, then `client.renewToken(token)` on `token-privilege-will-expire`. On `token-privilege-did-expire` it falls back to leave + join (same channel, role, mute). Api-log rows `agora_token_will_expire` / `agora_token_did_expire` / `agora_token_renew` record minutes-since-join and lengths only (24.3). When live audio fails to connect for other reasons, the UI still asks you to leave and join again.
 
 No Agora URLs captured yet. The app id, channel, and uid keys are recorded on `join_channel` in `web-api.md` when that response includes them.
 

@@ -125,6 +125,7 @@ export type ClubboxAppCtlMethods = {
   joinRoom: typeof roomCtl.joinRoom;
   connectRoomAudio: typeof roomCtl.connectRoomAudio;
   rejoinAgoraAfterDrop: typeof roomCtl.rejoinAgoraAfterDrop;
+  renewAgoraToken: typeof roomCtl.renewAgoraToken;
   releaseRoomLocally: typeof roomCtl.releaseRoomLocally;
   leaveRoom: typeof roomCtl.leaveRoom;
   afterRoomExit: typeof roomCtl.afterRoomExit;

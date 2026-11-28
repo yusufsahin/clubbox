@@ -407,6 +407,15 @@ export class ClubboxApp {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       void this.rejoinAgoraAfterDrop(info.freshToken);
     });
+    agoraVoice.onTokenWillExpire(() => {
+      if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+      void this.renewAgoraToken();
+    });
+    agoraVoice.onTokenDidExpire(() => {
+      if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+      // renewToken path failed or was too late — clean leave + join, keep role/mute.
+      void this.rejoinAgoraAfterDrop(true);
+    });
 
     audioEngine.setSimulateMeterOnFailure(clubhouseClient.getConfig().useSandbox);
 
