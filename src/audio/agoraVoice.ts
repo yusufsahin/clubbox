@@ -12,6 +12,11 @@ import { extrasCaptureMode } from './audioSetupWizard';
 import { SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
 import { clubhouseClient } from '../api/client';
 import { muteFromAgoraEvent } from '../api/remoteMute';
+import {
+  agoraDebugEnabled,
+  classifyAgoraError,
+  type AgoraErrorKind,
+} from './agoraErrors';
 
 export interface AgoraJoinOptions {
   isSpeaker: boolean;
@@ -19,6 +24,18 @@ export interface AgoraJoinOptions {
 }
 
 export type RemoteMuteReport = { uid: string | number; muted: boolean };
+
+export type AgoraConnectionProblem = {
+  reason: string;
+  code: string;
+  kind: AgoraErrorKind;
+};
+
+export type AgoraJoinResult = {
+  ok: boolean;
+  kind: AgoraErrorKind | 'joined';
+  code: string;
+};
 
 /**
  * Agora join path matches the last known-good committed shape: plain client.join().
@@ -40,22 +57,26 @@ export class AgoraVoiceEngine {
   private currentChannel: string | null = null;
   private onSpeakerVolumeCallbacks: ((speakers: { uid: string | number; level: number }[]) => void)[] = [];
   private onRemoteMuteCallbacks: ((report: RemoteMuteReport) => void)[] = [];
-  private onConnectionProblemCallbacks: ((reason: string) => void)[] = [];
+  private onConnectionProblemCallbacks: ((info: AgoraConnectionProblem) => void)[] = [];
   private sdkPromise: Promise<AgoraSdk> | null = null;
   private nativeMuteSignalling = false;
+  private lastJoinResult: AgoraJoinResult | null = null;
 
   // Same default as ClubhouseConfig.agoraAppId. See docs/api/realtime.md.
   public appId: string = '938de3e8055e42b281bb8c6f69c21f78';
 
-  private loadSdk(): Promise<AgoraSdk> {
+  private async loadSdk(): Promise<AgoraSdk> {
     if (!this.sdkPromise) {
-      this.sdkPromise = import('agora-rtc-sdk-ng').then((mod) => {
-        // INFO while diagnosing live join; revert to 3 when stable.
-        mod.default.setLogLevel(1);
-        return mod.default;
-      });
+      this.sdkPromise = import('agora-rtc-sdk-ng').then((mod) => mod.default);
     }
-    return this.sdkPromise;
+    const AgoraRTC = await this.sdkPromise;
+    // Verbose (1) in DEV or when Settings › Advanced › Verbose voice log is on; else WARNING (3).
+    AgoraRTC.setLogLevel(agoraDebugEnabled() ? 1 : 3);
+    return AgoraRTC;
+  }
+
+  public getLastJoinResult(): AgoraJoinResult | null {
+    return this.lastJoinResult;
   }
 
   private routeRemoteAudio(user: IAgoraRTCRemoteUser): void {
@@ -128,20 +149,31 @@ export class AgoraVoiceEngine {
       this.client.on('connection-state-change', (cur, prev, reason) => {
         console.warn(`[AgoraRTC] connection ${prev} → ${cur}${reason ? ` (${reason})` : ''}`);
         const ok = cur === 'CONNECTED';
+        const why = String(reason || '');
+        const kind = classifyAgoraError(why || undefined, why);
         void this.logAgora(
           'agora_connection',
           ok,
           'conn',
-          `${String(prev)}->${String(cur)}${reason ? `:${String(reason)}` : ''}`,
+          ok
+            ? `${String(prev)}->${String(cur)}`
+            : `${String(prev)}->${String(cur)}${why ? `:${why}` : ''};${kind}`,
         );
+        if (ok) {
+          this.lastJoinResult = { ok: true, kind: 'joined', code: 'CONNECTED' };
+          return;
+        }
         if (!this.isJoined) return;
-        const why = String(reason || '');
-        if (
-          (cur === 'DISCONNECTED' || String(cur) === 'FAILED')
-          && why
-          && !/LEAVE|UID_BANNED|CHANNEL_BANNED/i.test(why)
-        ) {
-          this.onConnectionProblemCallbacks.forEach((cb) => cb(why || String(cur)));
+        if (cur === 'DISCONNECTED' || String(cur) === 'FAILED') {
+          const code = why || String(cur);
+          const problemKind = classifyAgoraError(code, why);
+          if (problemKind === 'left') return;
+          this.lastJoinResult = { ok: false, kind: problemKind, code };
+          this.onConnectionProblemCallbacks.forEach((cb) => cb({
+            reason: why || String(cur),
+            code,
+            kind: problemKind,
+          }));
         }
       });
 
@@ -209,6 +241,7 @@ export class AgoraVoiceEngine {
       console.log(
         `[AgoraRTC] Joined ${channelName} as UID ${uid} (${options.isSpeaker ? 'host' : 'audience'})`,
       );
+      this.lastJoinResult = { ok: true, kind: 'joined', code: 'OK' };
       void this.logAgora('agora_join', true, configuredAppId ? 'config' : 'fallback');
       return true;
     } catch (err) {
@@ -217,7 +250,17 @@ export class AgoraVoiceEngine {
       const code = err && typeof err === 'object' && 'code' in err
         ? String((err as { code: unknown }).code)
         : 'join_failed';
-      void this.logAgora('agora_join', false, clubhouseClient.getConfig().agoraAppId ? 'config' : 'fallback', code);
+      const message = err && typeof err === 'object' && 'message' in err
+        ? String((err as { message: unknown }).message)
+        : undefined;
+      const kind = classifyAgoraError(code, message);
+      this.lastJoinResult = { ok: false, kind, code };
+      void this.logAgora(
+        'agora_join',
+        false,
+        clubhouseClient.getConfig().agoraAppId ? 'config' : 'fallback',
+        `${kind};${code}`,
+      );
       try {
         await this.leave();
       } catch {
@@ -536,7 +579,7 @@ export class AgoraVoiceEngine {
     };
   }
 
-  public onConnectionProblem(cb: (reason: string) => void): () => void {
+  public onConnectionProblem(cb: (info: AgoraConnectionProblem) => void): () => void {
     this.onConnectionProblemCallbacks.push(cb);
     return () => {
       this.onConnectionProblemCallbacks = this.onConnectionProblemCallbacks.filter((c) => c !== cb);

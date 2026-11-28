@@ -5,6 +5,7 @@ import { electronAPI } from './electronApi.ts';
 import { mergeProfile, profileCountsMissing, readProfile } from '../api/relationship.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { agoraVoice } from '../audio/agoraVoice.ts';
+import { setAgoraDebugEnabled } from '../audio/agoraErrors.ts';
 import { setLanguage, t } from '../i18n/index.ts';
 import { html, markup } from '../ui/html.ts';
 import { settingsView } from '../ui/views/settings.ts';
@@ -463,15 +464,24 @@ export function renderSettingsView(this: ClubboxApp) {
   );
 }
 
+function agoraStatusDetail(): string {
+  const result = agoraVoice.getLastJoinResult();
+  if (agoraVoice.getIsJoined() || result?.ok) return t('connectionStatusAgoraJoined');
+  if (result && result.kind !== 'joined') return `${result.kind} · ${result.code}`;
+  return t('connectionStatusBad');
+}
+
 export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
   const api = electronAPI();
   const agoraJoined = agoraVoice.getIsJoined();
+  const agoraDetail = agoraStatusDetail();
   if (!api?.connectionStatus) {
     this.connectionStatus = {
       webSession: !!clubhouseClient.getConfig().webSession,
       realtimeKeys: false,
       pubnubConnected: this.pubnubSource.isConnected(),
       agoraJoined,
+      agoraDetail,
     };
     return;
   }
@@ -482,6 +492,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       realtimeKeys: !!status.realtimeKeys,
       pubnubConnected: !!status.pubnubConnected || this.pubnubSource.isConnected(),
       agoraJoined,
+      agoraDetail,
     };
     const prev = this.connectionStatus;
     if (
@@ -490,6 +501,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       && prev.realtimeKeys === next.realtimeKeys
       && prev.pubnubConnected === next.pubnubConnected
       && prev.agoraJoined === next.agoraJoined
+      && prev.agoraDetail === next.agoraDetail
     ) {
       return;
     }
@@ -501,8 +513,13 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       realtimeKeys: false,
       pubnubConnected: this.pubnubSource.isConnected(),
       agoraJoined,
+      agoraDetail,
     };
   }
+}
+
+export function toggleAgoraDebug(this: ClubboxApp, on: boolean): void {
+  setAgoraDebugEnabled(on);
 }
 
 export function wireSettingsCtl(proto: ClubboxApp): void {
@@ -530,4 +547,5 @@ export function wireSettingsCtl(proto: ClubboxApp): void {
   proto.closeCreateModal = closeCreateModal;
   proto.renderSettingsView = renderSettingsView;
   proto.refreshConnectionStatus = refreshConnectionStatus;
+  proto.toggleAgoraDebug = toggleAgoraDebug;
 }

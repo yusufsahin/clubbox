@@ -840,7 +840,13 @@ export async function connectRoomAudio(this: ClubboxApp, generation: number) : P
       return;
     }
     this.audioConnected = ok;
-    if (!ok) this.showToast(t('audioTokenGap'), '🔇');
+    if (!ok) {
+      const result = agoraVoice.getLastJoinResult();
+      if (result?.kind === 'banned') this.showToast(t('agoraBanned'), '🔇');
+      else if (result?.kind === 'device') this.showToast(t('micPermissionDenied'), '🔇');
+      else this.showToast(t('audioTokenGap'), '🔇');
+    }
+    void this.refreshConnectionStatus();
   }
 
 export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer?: boolean } = {}) : Promise<void> {

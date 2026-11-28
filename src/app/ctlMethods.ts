@@ -151,6 +151,7 @@ export type ClubboxAppCtlMethods = {
   openSettingsModal: typeof settingsCtl.openSettingsModal;
   renderSettingsView: typeof settingsCtl.renderSettingsView;
   refreshConnectionStatus: typeof settingsCtl.refreshConnectionStatus;
+  toggleAgoraDebug: typeof settingsCtl.toggleAgoraDebug;
   closeSettingsModal: typeof settingsCtl.closeSettingsModal;
   openCreateModal: typeof settingsCtl.openCreateModal;
   closeCreateModal: typeof settingsCtl.closeCreateModal;

@@ -223,6 +223,7 @@ export class ClubboxApp {
     realtimeKeys: boolean;
     pubnubConnected: boolean;
     agoraJoined: boolean;
+    agoraDetail: string;
   } | null = null;
   hallwayPrefs: HallwayPrefs = readHallwayPrefs();
   feedNextCursor: string | null = null;
@@ -365,11 +366,18 @@ export class ClubboxApp {
       if (!this.currentChannel?.users) return;
       this.pubnubSource.applyAgoraMute(uid, muted);
     });
-    agoraVoice.onConnectionProblem((reason) => {
+    agoraVoice.onConnectionProblem((info) => {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       this.audioConnected = false;
-      console.warn('[Clubbox] Agora connection problem:', reason);
-      this.showToast(t('agoraDnsFailed'), '🔇');
+      console.warn('[Clubbox] Agora connection problem:', info.kind, info.code, info.reason);
+      if (info.kind === 'banned') {
+        this.showToast(t('agoraBanned'), '🔇');
+      } else if (info.kind === 'device') {
+        this.showToast(t('micPermissionDenied'), '🔇');
+      } else {
+        this.showToast(t('agoraConnectionLost'), '🔇');
+      }
+      void this.refreshConnectionStatus();
       this.render();
     });
 
@@ -1619,6 +1627,8 @@ export class ClubboxApp {
       }
       if (target.id === 'radio-sandbox' || target.id === 'radio-live') {
         void this.switchRuntimeMode(target.id === 'radio-sandbox');
+      } else if (target instanceof HTMLInputElement && target.id === 'cfg-agora-debug') {
+        this.toggleAgoraDebug(target.checked === true);
       } else if (target.id === 'cfg-input-device') {
         this.audioPrefs.inputDeviceId = target.value;
         this.saveAudioPrefs();
