@@ -103,9 +103,9 @@ _Catalog re-baselined 2026-11-29 from code; live state per Phase 29._
 
 | ID | Feature | HC | CD | Today | Evidence | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
-| RL-1 | Join a room and hear audio | ✓ | ✓ | 🧪 | B (join_channel) + Agora | P0 |
-| RL-2 | Leave quietly | ✓ | ✓ | 🧪 | B | P0 |
-| RL-3 | Stay connected (active_ping 30 s) | | | 🧪 | B | P0 |
+| RL-1 | Join a room and hear audio | ✓ | ✓ | ✅ | O (join_channel + agora_join; live-check 2026-11-29) | P0 |
+| RL-2 | Leave quietly | ✓ | ✓ | ✅ | O (leave_channel; live-check 2026-11-29) | P0 |
+| RL-3 | Stay connected (active_ping 30 s) | | | ✅ | O (active_ping; live-check 2026-11-29) | P0 |
 | RL-4 | Live stage/audience updates | ✓ | ✓ | ✅* | B/C (PubNub) | P0 |
 | RL-5 | Room chat read + send, unread count | ✓ | ✓ | ✅ | B | P0 |
 | RL-6 | Raise / lower hand | ✓ | ✓ | 🧪 | B (audience_reply) | P0 |
@@ -121,7 +121,7 @@ _Catalog re-baselined 2026-11-29 from code; live state per Phase 29._
 | ID | Feature | HC | CD | Today | Evidence | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
 | RH-1 | Start room: audience (friends / friends of friends / house / public), title, replays, chat | ✓ | ✓ | ✅ | O | P0 |
-| RH-2 | Speak: Agora publish with mic + soundboard mix | ✓ | ✓ | ✅* | O (token in create) | P0 |
+| RH-2 | Speak: Agora publish with mic + soundboard mix | ✓ | ✓ | ✅ | O (owner heard music/pads in-room; live-check 2026-11-29) | P0 |
 | RH-3 | Edit room title | ✓ | ✓ | 🧪 | B (set_channel_title) | P1 |
 | RH-4 | Hand queue list + invite to stage | ✓ | ✓ | 🧪 | C (invite_speaker) | P1 |
 | RH-5 | Mute speaker / mute everyone | ✓ | ✓ | 🧪 | C (mute_speaker ×N) | P1 |

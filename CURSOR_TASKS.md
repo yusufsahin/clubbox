@@ -25,7 +25,9 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 25.4 — api-log retention
 - [x] 24.4 — device hot-swap
 - [x] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
+- [x] 29.2 — apply live-check-2026-11-29 (partial session: join/leave/audio/music)
 - [ ] last, only if everything above is done: 27.2 → 24.5 → 24.7
+- Phase 30: Won't for now — live-check 2026-11-29 saw no community moderation 2xx on `/web_api/` (checklist M*/S* NOT SEEN).
 - **Parked (owner, 2026-11-29) — do not start:** Phase 28 (file split; do a split only when a task above must touch
   that file anyway, as a separate pure-move commit), Phase 30 (community features; reopen only if 29.2 shows a
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
@@ -101,10 +103,10 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **24.4** device hot-swap; **29.1** LIVE-CHECK.md + triage table (`npm run api:triage -- --sample`).
-- **Waiting for owner LIVE-CHECK (Q-29).** Do not start 29.2 until `docs/history/live-check-<date>.md` exists.
-- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2–24.6, 24.4 USB mic, 27.1 TR sign-in.
-- Questions: Q-29; Q-25.2; Q-24.2; Q-26.2; Q-19.
+- Done: **29.2** from `docs/history/live-check-2026-11-29.md` (join/leave/audio/music PASS; moderation/social NOT SEEN). Triage added 3× 403 live-failure tests; PubNub unknown types noted. Phase 30 stays Won't (no community 2xx).
+- Next: 27.2 → 24.5 → 24.7.
+- Blocked / deferred: ST-9; parked Phase 28/23.5. Optional live: full M*/S* checklist, G-21 bitrate, 24.4/27.1.
+- Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
 
 ### Questions for the owner
 
@@ -114,7 +116,7 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 - **Q-23 (2026-11-29) — does live room audio work today?** Answered 2026-11-29: **yes, live room audio works** (web SDK path). 23.3, 23.4, 23.6, 23.7, 23.8 are closed as "web path, decided — not needed". 23.5 (rooms with is_web_listening_enabled=false) stays optional and unscheduled. Phase 24 runs on the web path only; ignore every "Native equivalent" line.
 - **Q-31 (2026-11-29) — mobile API spike.** Approved by the owner ("evet", 2026-11-29). Known blocker to check first: clubhouse-py's `complete_phone_number_auth` body has `rc_token` (reCAPTCHA), `safety_net_nonce`, `safety_net_response`, sent as null. If the server now rejects sign-in without them, Phase 31 ends as "Won't" — the agent must not build reCAPTCHA or attestation workarounds. Use a spare Clubhouse account for the first sign-in if you have one (the phone app may be signed out).
 - **Q-19 (2026-11-29) — pads without an external device.** 24.1b makes pads reach the room through a mixed extras track. If 24.1b's measurement (G-21) proves custom tracks stay silent, choose: (a) remove Sounds from the room bar (feature change by the owner), or (b) keep pads as "local only" with a visible label.
-- **Q-29 (2026-11-29) — LIVE-CHECK.** Follow `docs/product/LIVE-CHECK.md` in one ~20 min session (listener + host + Experimental moderation + social panels). Paste the redacted API Health report into `docs/history/live-check-<date>.md`, then say **29.2**. No automation — you click; Clubbox only logs.
+- **Q-29 (2026-11-29) — LIVE-CHECK.** Partial answer 2026-11-29: join/leave/audio/music OK (`docs/history/live-check-2026-11-29.md`). Moderation + social panels still NOT SEEN — optional second pass.
 
 - **ACC-1 wording:** Sign-in is now a visible Clubhouse `/signin` surface embedded in the main window (BrowserView), not a separate BrowserWindow. Should `features/account.feature` ACC-1 say “visible Clubhouse sign-in surface” instead of “visible window”? (Feature file not edited by the agent.)
 - **RH-15 vs studio cockpit (2026-10-26):** Answered — restore the pre–Phase 18 studio bar. Feature + PRD + NAVIGATION updated so Hear myself and Music Mode are on the bar.
