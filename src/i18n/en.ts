@@ -575,6 +575,8 @@ export const en = {
   apiHealthCopy: 'Copy report',
   apiHealthResetUnsupported: 'Reset unsupported routes',
   apiHealthCopied: 'Redacted report copied',
+  requestLogSummary: 'Request log: {days} days, {kb} KB',
+  openRequestLogFolder: 'Open log folder',
   temporarilyUnavailable: 'Temporarily unavailable',
   availableInClubhouseApp: 'Available in the Clubhouse app',
   joinUnavailableOnWeb: 'Joining rooms is not available on Clubhouse web yet',

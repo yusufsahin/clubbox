@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setNativeThemeSource: (source) => ipcRenderer.invoke('clubbox:set-native-theme', source),
   showDesktopNotification: (payload) => ipcRenderer.invoke('clubbox:desktop-notification', payload),
   appendApiLog: (record) => ipcRenderer.invoke('clubbox:api-log-append', record),
+  apiLogStats: () => ipcRenderer.invoke('clubbox:api-log-stats'),
+  openApiLogFolder: () => ipcRenderer.invoke('clubbox:open-api-log-folder'),
   runApiTriage: () => ipcRenderer.invoke('clubbox:run-api-triage'),
   pubnubSubscribe: (params) => ipcRenderer.invoke('clubbox:pubnub-subscribe', params),
   pubnubResubscribe: () => ipcRenderer.invoke('clubbox:pubnub-resubscribe'),

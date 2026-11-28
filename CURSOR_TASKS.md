@@ -22,7 +22,7 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 27.1 — sandbox the sign-in windows
 - [x] 25.1 — docs re-baseline
 - [x] 25.3 — voice cleanup
-- [ ] 25.4 — api-log retention
+- [x] 25.4 — api-log retention
 - [ ] 24.4 — device hot-swap
 - [ ] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
 - [ ] last, only if everything above is done: 27.2 → 24.5 → 24.7
@@ -101,9 +101,9 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **25.2** … **27.1** — sign-in + popups `sandbox:true`, `windowPrefs.cjs` + unit tests; sandbox-smoke e2e green. Manual: owner should try TR phone sign-in once.
-- Next: 25.1 → 25.3 → 25.4.
-- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2, 24.3, 24.6 ghost, 27.1 TR sign-in.
+- Done: **25.1** docs, **25.3** voice cleanup, **25.4** api-log 14d/5MB + Settings open folder. Unit 43+227, BDD 197/1141 green.
+- Next: 24.4 (device hot-swap), then 29.1 STOP.
+- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live: G-21, 24.2–24.6, 27.1 TR sign-in.
 - Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
 
 ### Questions for the owner

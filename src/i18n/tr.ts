@@ -577,6 +577,8 @@ export const tr: Record<MessageKey, string> = {
   apiHealthCopy: 'Raporu kopyala',
   apiHealthResetUnsupported: 'Desteklenmeyen rotaları sıfırla',
   apiHealthCopied: 'Redakte rapor kopyalandı',
+  requestLogSummary: 'İstek günlüğü: {days} gün, {kb} KB',
+  openRequestLogFolder: 'Günlük klasörünü aç',
   temporarilyUnavailable: 'Geçici olarak kullanılamıyor',
   availableInClubhouseApp: 'Clubhouse uygulamasında kullanılabilir',
   joinUnavailableOnWeb: 'Odalara katılma henüz Clubhouse webde yok',

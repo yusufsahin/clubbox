@@ -56,4 +56,20 @@ function pickHeaders(incoming) {
   return headers;
 }
 
-module.exports = { isAllowedEndpoint, isPlainPayload, pickHeaders };
+/** Main-process IPC channels that open paths or shells with no renderer-supplied path (25.4). */
+const SHELL_CHANNELS = new Set([
+  'clubbox:open-api-log-folder',
+  'clubbox:api-log-stats',
+]);
+
+function isAllowedShellChannel(channel) {
+  return typeof channel === 'string' && SHELL_CHANNELS.has(channel);
+}
+
+module.exports = {
+  isAllowedEndpoint,
+  isPlainPayload,
+  pickHeaders,
+  isAllowedShellChannel,
+  SHELL_CHANNELS,
+};

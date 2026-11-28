@@ -48,6 +48,8 @@ export type ElectronAPI = {
     appVersion?: string;
     timestamp?: string;
   }) => Promise<{ ok: boolean }>;
+  apiLogStats?: () => Promise<{ ok: boolean; days?: number; bytes?: number }>;
+  openApiLogFolder?: () => Promise<{ ok: boolean; reason?: string }>;
   runApiTriage?: () => Promise<{
     ok: boolean;
     promotions?: string[];

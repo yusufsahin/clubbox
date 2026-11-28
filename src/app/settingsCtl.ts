@@ -443,6 +443,7 @@ export function closeCreateModal(this: ClubboxApp) {
 
 export function renderSettingsView(this: ClubboxApp) {
   void this.refreshConnectionStatus();
+  void this.refreshApiLogStats();
   this.syncExtrasStatsPoll();
   return settingsView(
     clubhouseClient.getConfig(),
@@ -462,7 +463,28 @@ export function renderSettingsView(this: ClubboxApp) {
     audioEngine.soundEffects,
     this.editingSoundId,
     this.connectionStatus,
+    this.apiLogStats,
   );
+}
+
+export async function refreshApiLogStats(this: ClubboxApp): Promise<void> {
+  const api = electronAPI();
+  if (!api?.apiLogStats) {
+    this.apiLogStats = null;
+    return;
+  }
+  try {
+    const result = await api.apiLogStats();
+    const next = result?.ok
+      ? { days: Number(result.days) || 0, bytes: Number(result.bytes) || 0 }
+      : { days: 0, bytes: 0 };
+    const prev = this.apiLogStats;
+    if (prev && prev.days === next.days && prev.bytes === next.bytes) return;
+    this.apiLogStats = next;
+    if (this.currentTab === 'settings') this.render();
+  } catch {
+    this.apiLogStats = null;
+  }
 }
 
 function agoraStatusDetail(): string {
@@ -589,6 +611,7 @@ export function wireSettingsCtl(proto: ClubboxApp): void {
   proto.closeCreateModal = closeCreateModal;
   proto.renderSettingsView = renderSettingsView;
   proto.refreshConnectionStatus = refreshConnectionStatus;
+  proto.refreshApiLogStats = refreshApiLogStats;
   proto.syncExtrasStatsPoll = syncExtrasStatsPoll;
   proto.toggleAgoraDebug = toggleAgoraDebug;
 }

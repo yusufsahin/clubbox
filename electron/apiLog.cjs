@@ -4,8 +4,9 @@ const { createRedactor, outputHasLeak } = require('./redact.cjs');
 const { keyShape } = require('./bundleScan.cjs');
 const webApiRoutes = require('./webApiRoutes.json');
 
-const MAX_BYTES = 20 * 1024 * 1024;
+/** Keep at most 14 day files, and at most 5 MB total — whichever binds first (25.4). */
 const KEEP_DAYS = 14;
+const MAX_BYTES = 5 * 1024 * 1024;
 
 function bodyKeysOnly(body) {
   if (!body || typeof body !== 'object') return [];
@@ -97,11 +98,32 @@ function appendApiLog(userDataPath, input) {
   return true;
 }
 
+/** Day-file count and total size for Settings › API Health (25.4). */
+function summarizeApiLog(userDataPath) {
+  const dir = apiLogDir(userDataPath);
+  if (!fs.existsSync(dir)) return { days: 0, bytes: 0 };
+  let bytes = 0;
+  let days = 0;
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith('.jsonl')) continue;
+    days += 1;
+    try {
+      bytes += fs.statSync(path.join(dir, name)).size;
+    } catch {
+      // ignore
+    }
+  }
+  return { days, bytes };
+}
+
 module.exports = {
   appendApiLog,
   apiLogDir,
   buildRecord,
   rotateLogs,
+  summarizeApiLog,
   bodyKeysOnly,
   safeErrorMessage,
+  KEEP_DAYS,
+  MAX_BYTES,
 };

@@ -14,8 +14,8 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
-const { isAllowedEndpoint, isPlainPayload, pickHeaders } = require('./ipcGuard.cjs');
-const { appendApiLog } = require('./apiLog.cjs');
+const { isAllowedEndpoint, isPlainPayload, pickHeaders, isAllowedShellChannel } = require('./ipcGuard.cjs');
+const { appendApiLog, apiLogDir, summarizeApiLog } = require('./apiLog.cjs');
 const { runStartupTriage } = require('./apiTriage.cjs');
 const { createBundleCrawler } = require('./bundleCrawler.cjs');
 const { createPubNubClient } = require('./pubnubClient.cjs');
@@ -521,6 +521,32 @@ ipcMain.handle('clubbox:api-log-append', (event, record) => {
   } catch (err) {
     console.warn('[Clubbox] api-log-append failed:', err);
     return { ok: false };
+  }
+});
+
+ipcMain.handle('clubbox:api-log-stats', (event) => {
+  if (!isTrustedSender(event)) return { ok: false, days: 0, bytes: 0 };
+  if (!isAllowedShellChannel('clubbox:api-log-stats')) return { ok: false, days: 0, bytes: 0 };
+  try {
+    const summary = summarizeApiLog(app.getPath('userData'));
+    return { ok: true, days: summary.days, bytes: summary.bytes };
+  } catch (err) {
+    console.warn('[Clubbox] api-log-stats failed:', err);
+    return { ok: false, days: 0, bytes: 0 };
+  }
+});
+
+ipcMain.handle('clubbox:open-api-log-folder', async (event) => {
+  if (!isTrustedSender(event)) return { ok: false, reason: 'unauthorized' };
+  if (!isAllowedShellChannel('clubbox:open-api-log-folder')) return { ok: false, reason: 'denied' };
+  try {
+    const dir = apiLogDir(app.getPath('userData'));
+    fs.mkdirSync(dir, { recursive: true });
+    const result = await shell.openPath(dir);
+    return { ok: !result, reason: result || undefined };
+  } catch (err) {
+    console.warn('[Clubbox] open-api-log-folder failed:', err);
+    return { ok: false, reason: 'failed' };
   }
 });
 

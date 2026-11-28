@@ -236,6 +236,7 @@ export class ClubboxApp {
     agoraDetail: string;
     extrasSending: boolean;
   } | null = null;
+  apiLogStats: { days: number; bytes: number } | null = null;
   extrasStatsPoll: ReturnType<typeof setInterval> | null = null;
   agoraReconnecting = false;
   agoraNetworkQuality: { uplink: number; downlink: number } = { uplink: 0, downlink: 0 };
@@ -2433,6 +2434,11 @@ export class ClubboxApp {
         clubhouseClient.resetUnsupportedRoutes();
         this.showToast(t('apiHealthResetUnsupported'), '✅');
         this.render();
+        break;
+      case 'open-api-log-folder':
+        void electronAPI()?.openApiLogFolder?.().then((result) => {
+          if (!result?.ok) this.showToast(t('somethingWrong'), '⚠️');
+        });
         break;
       case 'close-profile':
         this.closeProfileDrawer();

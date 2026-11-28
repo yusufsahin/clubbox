@@ -1,6 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isAllowedEndpoint, isPlainPayload, pickHeaders } = require('./ipcGuard.cjs');
+const {
+  isAllowedEndpoint,
+  isPlainPayload,
+  pickHeaders,
+  isAllowedShellChannel,
+} = require('./ipcGuard.cjs');
+
+test('shell channel allowlist covers api-log open/stats only', () => {
+  assert.equal(isAllowedShellChannel('clubbox:open-api-log-folder'), true);
+  assert.equal(isAllowedShellChannel('clubbox:api-log-stats'), true);
+  assert.equal(isAllowedShellChannel('clubbox:open-arbitrary'), false);
+  assert.equal(isAllowedShellChannel(''), false);
+});
 
 test('request allowlist rejects unknown endpoints and unsafe payloads', () => {
   assert.equal(isAllowedEndpoint('me'), true);

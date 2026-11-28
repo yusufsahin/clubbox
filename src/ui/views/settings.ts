@@ -83,6 +83,7 @@ export function settingsView(
   soundEffects: SoundEffectItem[] = [],
   editingSoundId: string | null = null,
   connectionStatus: ConnectionStatusReadout | null = null,
+  apiLogStats: { days: number; bytes: number } | null = null,
 ): SafeHtml {
   return html`
     <div style="max-width:780px; margin:0 auto;" data-page="settings" data-nav-contains="api-config">
@@ -275,6 +276,11 @@ export function settingsView(
         <h3 style="font-size:16px; font-weight:700; margin-bottom:6px;">${t('apiHealthTitle')}</h3>
         <p style="font-size:13px; font-weight:600; margin-bottom:8px;">${config.requestLogging ? t('evidenceLogOn') : t('evidenceLogOff')}</p>
         <p style="font-size:12px; color:var(--text-muted); margin-bottom:16px; line-height:1.5;">${t('apiHealthHelp')}</p>
+        ${apiLogStats ? html`
+          <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;" data-api-log-summary>
+            ${t('requestLogSummary', { days: String(apiLogStats.days), kb: String(Math.max(0, Math.round(apiLogStats.bytes / 1024))) })}
+          </p>
+        ` : ''}
         ${apiHealth.length === 0 ? html`<p class="list-note">${t('apiHealthEmpty')}</p>` : html`
           <div class="api-health-list" style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px;">
             ${apiHealth.slice(-12).reverse().map((row) => html`
@@ -289,6 +295,7 @@ export function settingsView(
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-secondary" type="button" data-action="copy-api-health-report" ${apiHealth.length ? '' : 'disabled'}>${t('apiHealthCopy')}</button>
           <button class="btn btn-secondary" type="button" data-action="reset-unsupported-routes">${t('apiHealthResetUnsupported')}</button>
+          <button class="btn btn-secondary" type="button" data-action="open-api-log-folder">${t('openRequestLogFolder')}</button>
         </div>
       </div>
 
