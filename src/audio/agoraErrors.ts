@@ -154,3 +154,13 @@ export function setAgoraDebugEnabled(on: boolean): void {
     // Ignore storage failures.
   }
 }
+
+/** Map a connection-state drop to the next UI/engine action (24.2). */
+export function planConnectionDrop(
+  code: string | undefined,
+  reason: string | undefined,
+  attempt: number,
+): { kind: AgoraErrorKind; policy: ReconnectPolicy } {
+  const kind = classifyAgoraError(code, reason);
+  return { kind, policy: reconnectPolicy(kind, attempt) };
+}

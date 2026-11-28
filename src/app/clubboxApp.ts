@@ -227,6 +227,15 @@ export class ClubboxApp {
     extrasSending: boolean;
   } | null = null;
   extrasStatsPoll: ReturnType<typeof setInterval> | null = null;
+  agoraReconnecting = false;
+  agoraNetworkQuality: { uplink: number; downlink: number } = { uplink: 0, downlink: 0 };
+  rtcSnapshot: {
+    rtt: number;
+    sendBitrate: number;
+    recvBitrate: number;
+    duration: number;
+    remotes: Array<{ uid: string; packetLoss: number; delay: number }>;
+  } | null = null;
   hallwayPrefs: HallwayPrefs = readHallwayPrefs();
   feedNextCursor: string | null = null;
   feedPagesLoaded = 0;
@@ -373,14 +382,30 @@ export class ClubboxApp {
       this.audioConnected = false;
       console.warn('[Clubbox] Agora connection problem:', info.kind, info.code, info.reason);
       if (info.kind === 'banned') {
-        this.showToast(t('agoraBanned'), '🔇');
+        void this.leaveRoom({ silent: true }).then(() => {
+          this.showToast(t('agoraBanned'), '🔇');
+        });
       } else if (info.kind === 'device') {
         this.showToast(t('micPermissionDenied'), '🔇');
+      } else if (info.kind === 'network-block') {
+        agoraVoice.enableCloudProxyIfNeeded(info.code);
+        // Rejoin is scheduled via onNeedRejoin; keep a short toast.
+        this.showToast(t('agoraConnectionLost'), '🔇');
       } else {
         this.showToast(t('agoraConnectionLost'), '🔇');
       }
       void this.refreshConnectionStatus();
       this.render();
+    });
+    agoraVoice.onReconnecting((reconnecting) => {
+      const banner = document.getElementById('realtime-banner');
+      if (banner) banner.hidden = !reconnecting;
+      this.agoraReconnecting = reconnecting;
+      if (this.currentTab === 'stage') this.renderCockpit();
+    });
+    agoraVoice.onNeedRejoin((info) => {
+      if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+      void this.rejoinAgoraAfterDrop(info.freshToken);
     });
 
     audioEngine.setSimulateMeterOnFailure(clubhouseClient.getConfig().useSandbox);
@@ -1430,6 +1455,9 @@ export class ClubboxApp {
       musicMuted: audioEngine.getExternalMuted(),
       soundpadVolume: audioEngine.getSoundpadVolume(),
       onStage: this.currentTab === 'stage' && !this.selfProfileOpen && !this.roomDetailsOpen,
+      networkQuality: this.currentChannel && agoraVoice.getIsJoined()
+        ? agoraVoice.getNetworkQuality()
+        : undefined,
     });
   }
 

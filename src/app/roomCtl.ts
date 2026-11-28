@@ -803,6 +803,26 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
     }
   }
 
+/** After an Agora drop (24.2): optionally refresh the token via join_channel, then rejoin. */
+export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean): Promise<void> {
+  if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
+  const generation = this.roomSession.generation;
+  try {
+    if (freshToken) {
+      const channelId = this.channelApiId(this.currentChannel);
+      const joined = await clubhouseClient.joinChannel(channelId);
+      if (this.roomSession.generation !== generation || !this.currentChannel) return;
+      if (joined?.token) {
+        this.currentChannel = { ...this.currentChannel, token: joined.token };
+      }
+    }
+    await this.connectRoomAudio(generation);
+  } catch (err) {
+    this.reportApiError(err);
+    this.showToast(t('agoraConnectionLost'), '🔇');
+  }
+}
+
 export async function connectRoomAudio(this: ClubboxApp, generation: number) : Promise<void> {
     if (this.roomSession.generation !== generation || !this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
     if (!this.me) {
@@ -1097,6 +1117,7 @@ export function wireRoomCtl(proto: ClubboxApp): void {
   proto.allowAction = allowAction;
   proto.joinRoom = joinRoom;
   proto.connectRoomAudio = connectRoomAudio;
+  proto.rejoinAgoraAfterDrop = rejoinAgoraAfterDrop;
   proto.releaseRoomLocally = releaseRoomLocally;
   proto.leaveRoom = leaveRoom;
   proto.afterRoomExit = afterRoomExit;

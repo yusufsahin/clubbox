@@ -33,6 +33,8 @@ export interface CockpitState {
   musicMuted: boolean;
   soundpadVolume: number;
   onStage: boolean;
+  /** Agora uplink/downlink 0–6; 0 = unknown. */
+  networkQuality?: { uplink: number; downlink: number };
 }
 
 function toggleBtn(
@@ -74,6 +76,12 @@ export function cockpitBar(state: CockpitState): SafeHtml {
   const showHand = state.canRaiseHand && !state.isSpeaker;
   const showRecord = state.canRecord || state.recording || state.canClip;
   const micLabel = state.isSpeaker ? (!state.muted ? t('liveBadge') : t('mutedLabel')) : t('micLabel');
+  const nq = state.networkQuality;
+  const nqScore = nq ? Math.max(nq.uplink, nq.downlink) : 0;
+  const nqLevel = !nq || nqScore <= 0 ? 'unknown' : nqScore <= 2 ? 'good' : nqScore <= 4 ? 'fair' : 'poor';
+  const nqTitle = nq
+    ? t('networkQualityTitle', { up: nq.uplink, down: nq.downlink })
+    : '';
   return html`
     <div class="cockpit-bar" data-cockpit="room">
       ${state.inRoom && state.roomTitle ? html`
@@ -87,6 +95,12 @@ export function cockpitBar(state: CockpitState): SafeHtml {
           title="${state.onStage ? state.roomTitle : t('backToRoom')}"
         >${!state.onStage ? html`<span class="room-bar-back" aria-hidden="true">←</span>` : ''}<span class="room-bar-title-text">${state.roomTitle}</span></button>
       ` : ''}
+      ${state.inRoom && nq ? html`<span
+        class="network-quality-dot network-quality-${nqLevel}"
+        data-network-quality
+        title="${nqTitle}"
+        aria-label="${nqTitle}"
+      ></span>` : ''}
       ${state.latestChat ? html`
         <button class="chat-ticker" type="button" data-action="nav" data-tab="stage" title="${state.latestChat}">${state.latestChat}</button>
       ` : ''}

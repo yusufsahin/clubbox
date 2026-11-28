@@ -14,7 +14,8 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] ~~31.1 mobile API spike~~ — **Won't (measured 2026-11-29): mobile sign-in is reCAPTCHA-gated, see Phase 31 header.** All of Phase 31 is closed; do not start it.
 - [x] 25.2 — classify Agora errors, log level toggle, rename agoraDnsFailed
 - [x] 24.1b — pads and voice effects reach the room; measure that the extras track sends (G-19…G-21)
-- [ ] 24.2 → 24.3 → 24.6 — reconnect + quality, token lifecycle, leave on quit/suspend
+- [x] 24.2 — reconnect + quality (24.3 → 24.6 still open)
+- [ ] 24.3 → 24.6 — token lifecycle, leave on quit/suspend
 - [ ] 26.1 → 26.2 — PubNub drop reasons, auth recovery
 - [ ] 27.1 — sandbox the sign-in windows
 - [ ] 25.1, 25.3, 25.4 — docs re-baseline, voice cleanup, api-log retention
@@ -96,14 +97,15 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **25.2**, **24.1b** — extrasCaptureModeFor pad fallback; lazy extras publish on pad play (+ 60 s silence unpublish); getSendStats + Connection status "Broadcast extras: sending ✓/✗"; voicePublishPlan + processed-custom path gated on G-21; FakeAgora publishedTracks. Unit 29+221, BDD 197/1141 green.
-- Next: 24.2.
-- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live G-21 bitrate not measured here (no room session) — owner: play a pad with no external device and check Settings › Advanced › Broadcast extras.
-- Questions: Q-25.2; Q-19 still open until live "sending ✓" / phone hears pads.
+- Done: **25.2**, **24.1b**, **24.2** — Agora error classify; pad extras lazy publish + send stats; reconnect banner/backoff/fresh-token rejoin, network-quality dot, RTC stats in Connection status, cloud proxy on gateway fails. Unit 29+222, BDD 197/1141, tsc/lint/build green.
+- Next: 24.3 (token lifecycle).
+- Blocked / deferred: ST-9; parked Phase 28/30/23.5. Live checks still needed: G-21 pad send, 24.2 unplug-10s recover.
+- Questions: Q-25.2; Q-24.2 (BDD network-drop); Q-19.
 
 ### Questions for the owner
 
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
+- **Q-24.2 (2026-11-29) — network drop BDD?** `room_listener.feature` has no "network drop reconnects" scenario. 24.2 covered `planConnectionDrop` in unit tests. Add the BDD scenario, or keep unit-only?
 - **Q-23 (2026-11-29) — does live room audio work today?** Answered 2026-11-29: **yes, live room audio works** (web SDK path). 23.3, 23.4, 23.6, 23.7, 23.8 are closed as "web path, decided — not needed". 23.5 (rooms with is_web_listening_enabled=false) stays optional and unscheduled. Phase 24 runs on the web path only; ignore every "Native equivalent" line.
 - **Q-31 (2026-11-29) — mobile API spike.** Approved by the owner ("evet", 2026-11-29). Known blocker to check first: clubhouse-py's `complete_phone_number_auth` body has `rc_token` (reCAPTCHA), `safety_net_nonce`, `safety_net_response`, sent as null. If the server now rejects sign-in without them, Phase 31 ends as "Won't" — the agent must not build reCAPTCHA or attestation workarounds. Use a spare Clubhouse account for the first sign-in if you have one (the phone app may be signed out).
 - **Q-19 (2026-11-29) — pads without an external device.** 24.1b makes pads reach the room through a mixed extras track. If 24.1b's measurement (G-21) proves custom tracks stay silent, choose: (a) remove Sounds from the room bar (feature change by the owner), or (b) keep pads as "local only" with a visible label.
@@ -121,7 +123,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | Order | Task | Status |
 | --- | --- | --- |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
-| 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1 + 24.1b Uygulandı (live G-21 pending owner); 24.2+ open |
+| 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1 + 24.1b + 24.2 Uygulandı (live checks pending); 24.3+ open |
 | 0c | **Phase 25 State truth + voice diagnostics** | 25.2 Uygulandı; 25.1 / 25.3 / 25.4 open (after 27.1 per Active order) |
 | 0d | **Phase 26 PubNub robustness** · **Phase 27 Electron hardening** | Open |
 | 0e | **Phase 29 Owner live-verification pass** | Open — 29.1 then STOP |

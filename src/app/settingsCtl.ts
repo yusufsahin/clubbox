@@ -478,6 +478,16 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
   const agoraDetail = agoraStatusDetail();
   if (agoraJoined) agoraVoice.sampleSendStats();
   const extrasSending = agoraVoice.extrasSendingRecently();
+  const rtc = agoraJoined ? agoraVoice.getRtcSnapshot() : null;
+  this.rtcSnapshot = rtc;
+  this.agoraNetworkQuality = agoraVoice.getNetworkQuality();
+  const rtcFields = rtc ? {
+    rtcRtt: rtc.rtt,
+    rtcSendBitrate: rtc.sendBitrate,
+    rtcRecvBitrate: rtc.recvBitrate,
+    rtcDuration: rtc.duration,
+    rtcRemotes: rtc.remotes,
+  } : {};
   if (!api?.connectionStatus) {
     this.connectionStatus = {
       webSession: !!clubhouseClient.getConfig().webSession,
@@ -486,6 +496,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       agoraJoined,
       agoraDetail,
       extrasSending,
+      ...rtcFields,
     };
     return;
   }
@@ -498,6 +509,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       agoraJoined,
       agoraDetail,
       extrasSending,
+      ...rtcFields,
     };
     const prev = this.connectionStatus;
     if (
@@ -521,6 +533,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       agoraJoined,
       agoraDetail,
       extrasSending,
+      ...rtcFields,
     };
   }
 }

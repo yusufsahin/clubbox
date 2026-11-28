@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   classifyAgoraError,
+  planConnectionDrop,
   reconnectPolicy,
   type AgoraErrorKind,
 } from '../src/audio/agoraErrors.ts';
@@ -90,4 +91,15 @@ test('voice failure INVALID_TOKEN classifies as auth (unit stand-in for missing 
     action: 'fresh-token-rejoin',
     delayMs: 2000,
   });
+});
+
+test('planConnectionDrop: network drop schedules rejoin; banned stops (stand-in for missing BDD)', () => {
+  // room_listener.feature has no "network drop reconnects" scenario yet.
+  const drop = planConnectionDrop('NETWORK_ERROR', undefined, 0);
+  assert.equal(drop.kind, 'network-block');
+  assert.equal(drop.policy.action, 'rejoin');
+  assert.equal(drop.policy.delayMs, 2000);
+  const banned = planConnectionDrop('UID_BANNED', undefined, 0);
+  assert.equal(banned.kind, 'banned');
+  assert.equal(banned.policy.action, 'stop');
 });

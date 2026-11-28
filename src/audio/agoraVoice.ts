@@ -23,7 +23,9 @@ import { muteFromAgoraEvent } from '../api/remoteMute';
 import {
   agoraDebugEnabled,
   classifyAgoraError,
+  planConnectionDrop,
   type AgoraErrorKind,
+  type ReconnectPolicy,
 } from './agoraErrors';
 
 export interface AgoraJoinOptions {
@@ -73,6 +75,8 @@ export class AgoraVoiceEngine {
   private onSpeakerVolumeCallbacks: ((speakers: { uid: string | number; level: number }[]) => void)[] = [];
   private onRemoteMuteCallbacks: ((report: RemoteMuteReport) => void)[] = [];
   private onConnectionProblemCallbacks: ((info: AgoraConnectionProblem) => void)[] = [];
+  private onReconnectingCallbacks: ((reconnecting: boolean) => void)[] = [];
+  private onNeedRejoinCallbacks: ((info: { freshToken: boolean; delayMs: number; kind: AgoraErrorKind }) => void)[] = [];
   private sdkPromise: Promise<AgoraSdk> | null = null;
   private nativeMuteSignalling = false;
   private lastJoinResult: AgoraJoinResult | null = null;
@@ -82,6 +86,11 @@ export class AgoraVoiceEngine {
   private extrasSilenceTimer: ReturnType<typeof setTimeout> | null = null;
   private extrasStatsLogged = false;
   private processedVoiceTrack: ILocalAudioTrack | null = null;
+  private reconnectAttempt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private cloudProxyEnabled = false;
+  private gatewayFailCount = 0;
+  private networkQuality: { uplink: number; downlink: number } = { uplink: 0, downlink: 0 };
 
   // Same default as ClubhouseConfig.agoraAppId. See docs/api/realtime.md.
   public appId: string = '938de3e8055e42b281bb8c6f69c21f78';
@@ -289,22 +298,37 @@ export class AgoraVoiceEngine {
             ? `${String(prev)}->${String(cur)}`
             : `${String(prev)}->${String(cur)}${why ? `:${why}` : ''};${kind}`,
         );
+        if (String(cur) === 'RECONNECTING') {
+          this.onReconnectingCallbacks.forEach((cb) => cb(true));
+          return;
+        }
         if (ok) {
           this.lastJoinResult = { ok: true, kind: 'joined', code: 'CONNECTED' };
+          this.reconnectAttempt = 0;
+          this.clearReconnectTimer();
+          this.onReconnectingCallbacks.forEach((cb) => cb(false));
           return;
         }
         if (!this.isJoined) return;
         if (cur === 'DISCONNECTED' || String(cur) === 'FAILED') {
           const code = why || String(cur);
-          const problemKind = classifyAgoraError(code, why);
-          if (problemKind === 'left') return;
-          this.lastJoinResult = { ok: false, kind: problemKind, code };
+          const planned = planConnectionDrop(code, why, this.reconnectAttempt);
+          if (planned.kind === 'left') return;
+          this.lastJoinResult = { ok: false, kind: planned.kind, code };
           this.onConnectionProblemCallbacks.forEach((cb) => cb({
             reason: why || String(cur),
             code,
-            kind: problemKind,
+            kind: planned.kind,
           }));
+          this.handleConnectionDrop(planned.kind, planned.policy, code);
         }
+      });
+
+      this.client.on('network-quality', (stats: { uplinkNetworkQuality?: number; downlinkNetworkQuality?: number }) => {
+        this.networkQuality = {
+          uplink: Number(stats?.uplinkNetworkQuality ?? 0),
+          downlink: Number(stats?.downlinkNetworkQuality ?? 0),
+        };
       });
 
       this.client.on('exception', (e: { code?: number; msg?: string; uid?: string | number }) => {
@@ -774,6 +798,9 @@ export class AgoraVoiceEngine {
     this.isSpeaker = false;
     this.currentChannel = null;
     this.nativeMuteSignalling = false;
+    this.clearReconnectTimer();
+    this.reconnectAttempt = 0;
+    this.onReconnectingCallbacks.forEach((cb) => cb(false));
     audioEngine.onExternalSendLevel = null;
   }
 
@@ -834,6 +861,127 @@ export class AgoraVoiceEngine {
     return () => {
       this.onConnectionProblemCallbacks = this.onConnectionProblemCallbacks.filter((c) => c !== cb);
     };
+  }
+
+  public onReconnecting(cb: (reconnecting: boolean) => void): () => void {
+    this.onReconnectingCallbacks.push(cb);
+    return () => {
+      this.onReconnectingCallbacks = this.onReconnectingCallbacks.filter((c) => c !== cb);
+    };
+  }
+
+  public onNeedRejoin(cb: (info: { freshToken: boolean; delayMs: number; kind: AgoraErrorKind }) => void): () => void {
+    this.onNeedRejoinCallbacks.push(cb);
+    return () => {
+      this.onNeedRejoinCallbacks = this.onNeedRejoinCallbacks.filter((c) => c !== cb);
+    };
+  }
+
+  public getNetworkQuality(): { uplink: number; downlink: number } {
+    return { ...this.networkQuality };
+  }
+
+  /** Snapshot for Settings › Connection status (numbers only). */
+  public getRtcSnapshot(): {
+    rtt: number;
+    sendBitrate: number;
+    recvBitrate: number;
+    duration: number;
+    remotes: Array<{ uid: string; packetLoss: number; delay: number }>;
+  } | null {
+    if (!this.client || !this.isJoined) return null;
+    let rtt = 0;
+    let sendBitrate = 0;
+    let recvBitrate = 0;
+    let duration = 0;
+    try {
+      const rtc = this.client.getRTCStats() as {
+        RTT?: number;
+        OutgoingAvailableBandwidth?: number;
+        Duration?: number;
+      };
+      rtt = Number(rtc?.RTT ?? 0);
+      duration = Number(rtc?.Duration ?? 0);
+    } catch {
+      // ignore
+    }
+    try {
+      const local = this.client.getLocalAudioStats() as { sendBitrate?: number };
+      sendBitrate = Number(local?.sendBitrate ?? 0);
+    } catch {
+      // ignore
+    }
+    const remotes: Array<{ uid: string; packetLoss: number; delay: number }> = [];
+    try {
+      const remoteStats = this.client.getRemoteAudioStats() as Record<string, {
+        packetLossRate?: number;
+        end2EndDelay?: number;
+        receiveBitrate?: number;
+      }>;
+      for (const [uid, s] of Object.entries(remoteStats || {})) {
+        recvBitrate += Number(s?.receiveBitrate ?? 0);
+        remotes.push({
+          uid: String(uid),
+          packetLoss: Number(s?.packetLossRate ?? 0),
+          delay: Number(s?.end2EndDelay ?? 0),
+        });
+      }
+    } catch {
+      // ignore
+    }
+    return { rtt, sendBitrate, recvBitrate, duration, remotes };
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private handleConnectionDrop(
+    kind: AgoraErrorKind,
+    policy: ReconnectPolicy,
+    code: string,
+  ): void {
+    if (policy.action === 'none' || policy.action === 'stop') {
+      this.clearReconnectTimer();
+      if (kind === 'network-block' && /CAN_NOT_GET_GATEWAY_SERVER|WS_ERR|WS_ABORT/i.test(code)) {
+        this.gatewayFailCount += 1;
+      }
+      return;
+    }
+    this.onReconnectingCallbacks.forEach((cb) => cb(true));
+    const freshToken = policy.action === 'fresh-token-rejoin';
+    const attempt = this.reconnectAttempt;
+    this.clearReconnectTimer();
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.reconnectAttempt = attempt + 1;
+      this.onNeedRejoinCallbacks.forEach((cb) => cb({
+        freshToken,
+        delayMs: policy.delayMs,
+        kind,
+      }));
+    }, policy.delayMs);
+  }
+
+  /** Enable Agora cloud proxy after gateway failures (24.2). */
+  public enableCloudProxyIfNeeded(code?: string): boolean {
+    const gateway = code ? /CAN_NOT_GET_GATEWAY_SERVER/i.test(code) : false;
+    if (!gateway && this.gatewayFailCount < 2) return false;
+    if (this.cloudProxyEnabled || !this.client) return this.cloudProxyEnabled;
+    try {
+      // Mode 3 = Force UDP and TCP (Agora cloud proxy).
+      this.client.startProxyServer(3);
+      this.cloudProxyEnabled = true;
+      void this.logAgora('agora_cloud_proxy', true, 'proxy', 'is-using-cloud-proxy=1');
+      console.warn('[AgoraRTC] cloud proxy enabled');
+      return true;
+    } catch (err) {
+      console.warn('[AgoraRTC] cloud proxy failed:', this.formatAgoraError(err));
+      return false;
+    }
   }
 
   public getIsJoined(): boolean {
