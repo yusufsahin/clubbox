@@ -18,7 +18,7 @@ import {
   voicePublishPlan,
 } from './agoraPublishPlan';
 import { SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
-import { clubhouseClient } from '../api/client';
+import { AGORA_APP_ID_FALLBACK, clubhouseClient } from '../api/client';
 import { muteFromAgoraEvent } from '../api/remoteMute';
 import {
   agoraDebugEnabled,
@@ -59,7 +59,8 @@ export type AgoraSendStat = {
  * Agora join path matches the last known-good committed shape: plain client.join().
  * Do not add join timeouts that call leave() (that surfaces as WS_ABORT: LEAVE and
  * hides the real gateway result). Do not set CONNECT_GATEWAY_WITHOUT_DOMAIN —
- * that hits CSP when the SDK dials wss://<ip>. See docs/history/agora-voice-dns-fix.md.
+ * that hits CSP when the SDK dials wss://<ip>. See docs/history/agora-voice-dns-fix.md
+ * (decided 2026-10, see CURSOR_TASKS re-baseline 2026-11-29).
  */
 export class AgoraVoiceEngine {
   private client: IAgoraRTCClient | null = null;
@@ -98,8 +99,8 @@ export class AgoraVoiceEngine {
   /** Serialize join/leave so a second join awaits the previous leave (24.6). */
   private readonly sessionGate = new ExclusiveAsync();
 
-  // Same default as ClubhouseConfig.agoraAppId. See docs/api/realtime.md.
-  public appId: string = '938de3e8055e42b281bb8c6f69c21f78';
+  // Same default as AGORA_APP_ID_FALLBACK. See docs/api/realtime.md.
+  public appId: string = AGORA_APP_ID_FALLBACK;
 
   private async loadSdk(): Promise<AgoraSdk> {
     if (!this.sdkPromise) {

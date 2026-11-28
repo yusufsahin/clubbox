@@ -93,15 +93,19 @@ export interface ClubhouseConfig {
   confirmedExperimentalRoutes: string[];
 }
 
+/**
+ * Production Agora app id from the clubhouse.com bundle (config block with a live Stripe key;
+ * web `agora.key` fallback after NEXT_PUBLIC_AGORA_KEY). Room tokens are issued for it.
+ * Never print this value in logs — use source=fallback / source=config only.
+ */
+export const AGORA_APP_ID_FALLBACK = '938de3e8055e42b281bb8c6f69c21f78';
+
 const DEFAULT_CONFIG: ClubhouseConfig = {
   userId: null,
   deviceId: 'clubbox-' + Math.random().toString(36).substring(2, 12),
   appBuild: '1038754',
   appVersion: '26.10.01',
-  // Web bundle agora.key in /_next/static/chunks/2g12grilkkngb.js, the fallback
-  // after NEXT_PUBLIC_AGORA_KEY. The previous default was not that literal.
-  // Production key from the clubhouse.com bundle (config block with a live Stripe key). Room tokens are issued for it.
-  agoraAppId: '938de3e8055e42b281bb8c6f69c21f78',
+  agoraAppId: AGORA_APP_ID_FALLBACK,
   useSandbox: true, // Default to sandbox so user can explore right away
   webSession: false,
   language: 'en',

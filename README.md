@@ -100,6 +100,10 @@ While you use Clubbox, each live `web_api` call appends one redacted JSONL line 
 
 ---
 
+## Known log noise
+
+Agora console lines like `-105 Failed to resolve address … edge.agora.io` come from IPv6 AAAA lookups and are harmless. See `docs/history/agora-voice-dns-fix.md`.
+
 ## ⌨️ Global Shortcuts
 
 * `Space` — Toggle Microphone (Mute / Unmute)
