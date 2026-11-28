@@ -26,7 +26,9 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 24.4 — device hot-swap
 - [x] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
 - [x] 29.2 — apply live-check-2026-11-29 (partial session: join/leave/audio/music)
-- [ ] last, only if everything above is done: 27.2 → 24.5 → 24.7
+- [x] 27.2 — IPC and CSP review
+- [ ] 24.5 — speaking indicators
+- [ ] 24.7 — noise suppression
 - Phase 30: Won't for now — live-check 2026-11-29 saw no community moderation 2xx on `/web_api/` (checklist M*/S* NOT SEEN).
 - **Parked (owner, 2026-11-29) — do not start:** Phase 28 (file split; do a split only when a task above must touch
   that file anyway, as a separate pure-move commit), Phase 30 (community features; reopen only if 29.2 shows a
@@ -103,8 +105,8 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Last autonomous run (2026-11-29 #9)
 
-- Done: **29.2** from `docs/history/live-check-2026-11-29.md` (join/leave/audio/music PASS; moderation/social NOT SEEN). Triage added 3× 403 live-failure tests; PubNub unknown types noted. Phase 30 stays Won't (no community 2xx).
-- Next: 27.2 → 24.5 → 24.7.
+- Done: **29.2** (partial live-check) + **27.2** IPC/CSP review.
+- Next: 24.5 → 24.7.
 - Blocked / deferred: ST-9; parked Phase 28/23.5. Optional live: full M*/S* checklist, G-21 bitrate, 24.4/27.1.
 - Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
 

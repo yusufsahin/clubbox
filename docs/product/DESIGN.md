@@ -17,6 +17,29 @@ This document describes how Clubbox binds to the Clubhouse web API, what the tar
 | C5 | One active Clubhouse device at a time (Clubdeck manual) | Tell the user at sign-in that the phone may be signed out |
 | C6 | Live sign-in uses a visible clubhouse.com `/signin` surface (BrowserView in the login shell); cookies + `POST /web_api/me`. No hidden reCAPTCHA automation, no mobile-token path. Desktop without `webSession` and without sandbox is login-only. | ACC-1 / ACC-7 |
 
+### IPC surface (27.2)
+
+Every `ipcMain.handle` / `on` used by the renderer: `isTrustedSender` (main window main frame + app document URL). No renderer-supplied filesystem paths. URLs opened via shell are hardcoded allow-lists (`ms-settings` / macOS privacy pane) or fixed `userData/api-log`.
+
+| Channel | Guard | Validation |
+| --- | --- | --- |
+| `ch:request` | trusted sender | endpoint allow-list (`ipcGuard.isAllowedEndpoint`); `isPlainPayload` body; `pickHeaders` |
+| `clubbox:pubnub-subscribe` | trusted sender | origin allow-list; channel name regex; token/channelId required |
+| `clubbox:pubnub-resubscribe` / `unsubscribe` / `set-paused` | trusted sender | boolean pause only |
+| `clubbox:api-log-append` | trusted sender | `sanitizeApiLogAppend` (length caps, keys only) |
+| `clubbox:api-log-stats` / `open-api-log-folder` | trusted + `SHELL_CHANNELS` | no args; opens `userData/api-log` only |
+| `clubbox:run-api-triage` | trusted sender | no args |
+| `clubbox:shortcuts-get` / `set` | trusted sender | `sanitizeShortcuts` |
+| `clubbox:set-zoom` | trusted sender | finite number clamped 0.5–2 |
+| `clubbox:set-native-theme` | trusted sender | `system` \| `light` \| `dark` |
+| `clubbox:desktop-notification` | trusted sender | title ≤120 / body ≤500 |
+| `clubbox:open-signin` / embedded-signin-* / `close-signin` | trusted sender | bounds normalized |
+| `clubbox:has-web-session` / `clear-web-session` / `connection-status` / `ensure-realtime-config` / `mic-access-status` | trusted sender | no free-form paths |
+| `clubbox:open-mic-settings` | trusted sender | OS settings URL hardcoded |
+| `clubbox:lifecycle-done` | trusted sender | main→renderer lifecycle reply |
+
+CSP (`index.html`): no bare `https:` / `wss:` in `img-src` / `connect-src`; no `'unsafe-eval'` (`'wasm-unsafe-eval'` reserved for 24.7).
+
 ---
 
 ## 2. Target architecture

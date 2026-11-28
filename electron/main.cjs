@@ -14,7 +14,14 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
-const { isAllowedEndpoint, isPlainPayload, pickHeaders, isAllowedShellChannel } = require('./ipcGuard.cjs');
+const {
+  isAllowedEndpoint,
+  isPlainPayload,
+  pickHeaders,
+  isAllowedShellChannel,
+  sanitizeNotificationPayload,
+  sanitizeApiLogAppend,
+} = require('./ipcGuard.cjs');
 const { appendApiLog, apiLogDir, summarizeApiLog } = require('./apiLog.cjs');
 const { runStartupTriage } = require('./apiTriage.cjs');
 const { createBundleCrawler } = require('./bundleCrawler.cjs');
@@ -486,8 +493,7 @@ ipcMain.handle('clubbox:set-native-theme', (event, source) => {
 ipcMain.handle('clubbox:desktop-notification', (event, payload) => {
   if (!isTrustedSender(event)) return { ok: false };
   if (!Notification.isSupported()) return { ok: false };
-  const title = payload && typeof payload.title === 'string' ? payload.title : 'Clubbox';
-  const body = payload && typeof payload.body === 'string' ? payload.body : '';
+  const { title, body } = sanitizeNotificationPayload(payload);
   const note = new Notification({ title, body });
   note.on('click', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
@@ -505,17 +511,16 @@ ipcMain.handle('clubbox:close-signin', (event) => {
 ipcMain.handle('clubbox:api-log-append', (event, record) => {
   if (!isTrustedSender(event)) return { ok: false };
   try {
+    const safe = sanitizeApiLogAppend(record);
     appendApiLog(app.getPath('userData'), {
-      endpoint: String(record?.endpoint || ''),
-      body: record?.bodyKeys
-        ? Object.fromEntries((record.bodyKeys || []).map((key) => [key, 'redacted']))
-        : {},
-      status: Number(record?.status) || 0,
-      ok: record?.ok !== false,
-      responseBody: typeof record?.error === 'string' ? JSON.stringify({ error_message: record.error }) : '{}',
-      appVersion: String(record?.appVersion || CH_WEB_APP_VERSION),
-      kind: String(record?.kind || 'web_api'),
-      timestamp: record?.timestamp,
+      endpoint: safe.endpoint,
+      body: Object.fromEntries(safe.bodyKeys.map((key) => [key, 'redacted'])),
+      status: safe.status,
+      ok: safe.ok,
+      responseBody: safe.error ? JSON.stringify({ error_message: safe.error }) : '{}',
+      appVersion: safe.appVersion || CH_WEB_APP_VERSION,
+      kind: safe.kind,
+      timestamp: safe.timestamp,
     });
     return { ok: true };
   } catch (err) {
