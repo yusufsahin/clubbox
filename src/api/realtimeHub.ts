@@ -15,6 +15,7 @@ export type RealtimeHubStatus = {
   reconnecting: boolean;
   reconnectDelayMs?: number;
   reason?: string;
+  httpStatus?: number;
 };
 
 export type RealtimeHub = {
@@ -112,6 +113,7 @@ export function createElectronRealtimeHub(electronAPI: ElectronPubNubApi | null 
     statusHandlers.forEach((handler) => handler({
       ...status,
       reason: lastFailureReason ?? status.reason,
+      httpStatus: status.httpStatus,
     }));
   });
   electronAPI?.onRealtimeConfig?.((payload) => {

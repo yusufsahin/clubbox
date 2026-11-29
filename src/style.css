@@ -2050,6 +2050,7 @@ body {
   bottom: 10px;
   left: 284px;
   right: 16px;
+  min-width: 0;
   min-height: 48px;
   background: var(--bg-cockpit);
   backdrop-filter: blur(20px);
@@ -2064,7 +2065,21 @@ body {
   box-shadow: var(--shadow-md);
   z-index: 20;
   overflow: visible;
+  container-type: inline-size;
+  container-name: cockpit;
 }
+
+.network-quality-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-dim);
+}
+.network-quality-good { background: var(--accent-emerald); }
+.network-quality-fair { background: var(--accent-amber); }
+.network-quality-poor { background: var(--accent-rose); }
+.network-quality-unknown { background: var(--text-dim); }
 
 .room-bar-title {
   min-width: 72px;
@@ -2267,13 +2282,47 @@ body {
   color: var(--text-on-accent);
 }
 
-@media (max-width: 1199px) {
-  .room-bar-btn .room-bar-label {
+/* Fold against the bar's own width (sidebar + Electron window), not only viewport. */
+@container cockpit (max-width: 720px) {
+  .room-bar-title {
+    min-width: 48px;
+    max-width: 96px;
+  }
+  .mic-meter-box {
     display: none;
   }
   .room-bar-foldable,
   .chat-ticker.room-bar-foldable {
+    display: none !important;
+  }
+  .room-bar-more {
+    display: inline-flex;
+  }
+}
+
+@container cockpit (max-width: 520px) {
+  .room-bar-title {
+    max-width: 72px;
+  }
+  .room-bar-secondary {
+    display: none !important;
+  }
+}
+
+@media (max-width: 1199px) {
+  .room-bar-btn .room-bar-label {
     display: none;
+  }
+  .room-bar-title {
+    min-width: 48px;
+    max-width: 96px;
+  }
+  .mic-meter-box {
+    display: none;
+  }
+  .room-bar-foldable,
+  .chat-ticker.room-bar-foldable {
+    display: none !important;
   }
   .room-bar-more {
     display: inline-flex;

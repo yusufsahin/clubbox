@@ -39,6 +39,8 @@ export class AudioEngine {
   private broadcastDest: MediaStreamAudioDestinationNode | null = null;
   /** Soundpad + external only — published as the second Agora track (not the mic). */
   private extrasDest: MediaStreamAudioDestinationNode | null = null;
+  /** Mic (+ voice effect) only — for Agora processed-custom publish (G-20). */
+  private voiceDest: MediaStreamAudioDestinationNode | null = null;
   private recorderDest: MediaStreamAudioDestinationNode | null = null;
   private recordMix: GainNode | null = null;
   private externalStream: MediaStream | null = null;
@@ -155,6 +157,19 @@ export class AudioEngine {
   /** Ensure the Web Audio graph exists and is running (room hear / publish). */
   public ensureAudioContext(): AudioContext {
     return this.initContextIfNeeded();
+  }
+
+  /** Resume if suspended; used before createCustomAudioTrack (G-21). */
+  public async ensureAudioContextRunning(): Promise<AudioContext> {
+    const ctx = this.ensureAudioContext();
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch (err) {
+        console.warn('[Clubbox] AudioContext.resume failed:', err);
+      }
+    }
+    return ctx;
   }
 
   public startMicrophone(): Promise<boolean> {
@@ -396,6 +411,18 @@ export class AudioEngine {
     return track;
   }
 
+  /** Processed mic (voice effect applied) for Agora custom-track publish. */
+  public getProcessedVoiceTrack(): MediaStreamTrack | null {
+    this.initContextIfNeeded();
+    if (!this.voiceDest && this.ctx) {
+      this.voiceDest = this.ctx.createMediaStreamDestination();
+      if (this.micGain) this.wireMicEffects();
+    }
+    const track = this.voiceDest?.stream.getAudioTracks()[0] ?? null;
+    if (track && !track.enabled) track.enabled = true;
+    return track;
+  }
+
   /** Raw getUserMedia mic track for Agora publish (clone before handing to SDK). */
   public getMicrophoneMediaTrack(): MediaStreamTrack | null {
     const track = this.micStream?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
@@ -499,6 +526,8 @@ export class AudioEngine {
 
   public setInputDeviceId(deviceId: string): void {
     this.inputDeviceId = deviceId;
+    // Agora owns the live track — switch via localAudioTrack.setDevice (24.4), not a second capture.
+    if (this.micOwnedExternally) return;
     const live = this.micStream?.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
     if (live) void this.restartMicrophone();
   }
@@ -523,7 +552,15 @@ export class AudioEngine {
     try {
       await sink.call(this.ctx, this.outputDeviceId);
     } catch {
-      // The chosen output can disappear between the list and the switch.
+      // The chosen output can disappear between the list and the switch — fall back to default (24.4).
+      if (this.outputDeviceId && this.outputDeviceId !== 'default') {
+        this.outputDeviceId = 'default';
+        try {
+          await sink.call(this.ctx, 'default');
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 
@@ -631,6 +668,8 @@ export class AudioEngine {
     this.broadcastEffect.output.connect(this.analyser);
     this.broadcastEffect.output.connect(this.broadcastDest);
     this.broadcastEffect.output.connect(this.recordMix);
+    if (!this.voiceDest) this.voiceDest = this.ctx.createMediaStreamDestination();
+    this.broadcastEffect.output.connect(this.voiceDest);
 
     this.micGain.connect(this.monitorEffect.input);
     this.monitorEffect.output.connect(this.monitorGain);

@@ -21,6 +21,7 @@ export type ElectronAPI = {
   pubnubSubscribe?: (params: PubNubSubscribeParams) => Promise<{ ok: boolean; reason?: string }>;
   pubnubResubscribe?: () => Promise<{ ok: boolean }>;
   pubnubUnsubscribe?: () => Promise<{ ok: boolean }>;
+  pubnubSetPaused?: (paused: boolean) => Promise<{ ok: boolean }>;
   ensureRealtimeConfig?: () => Promise<{ ok: boolean; reason?: string; hasKeys?: boolean }>;
   connectionStatus?: () => Promise<{
     ok: boolean;
@@ -47,11 +48,15 @@ export type ElectronAPI = {
     appVersion?: string;
     timestamp?: string;
   }) => Promise<{ ok: boolean }>;
+  apiLogStats?: () => Promise<{ ok: boolean; days?: number; bytes?: number }>;
+  openApiLogFolder?: () => Promise<{ ok: boolean; reason?: string }>;
   runApiTriage?: () => Promise<{
     ok: boolean;
     promotions?: string[];
     failures?: Array<{ endpoint: string; status: number; error?: string; bodyKeys?: string[] }>;
   }>;
+  /** Main → renderer lifecycle (quit/close/suspend/resume). Return false only on hard failure. */
+  onLifecycle?: (callback: (payload: { action?: string }) => boolean | void | Promise<boolean | void>) => () => void;
 };
 
 export function electronAPI(): ElectronAPI | null {

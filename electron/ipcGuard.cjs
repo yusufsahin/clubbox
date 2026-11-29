@@ -56,4 +56,87 @@ function pickHeaders(incoming) {
   return headers;
 }
 
-module.exports = { isAllowedEndpoint, isPlainPayload, pickHeaders };
+/** Main-process IPC channels that open paths or shells with no renderer-supplied path (25.4). */
+const SHELL_CHANNELS = new Set([
+  'clubbox:open-api-log-folder',
+  'clubbox:api-log-stats',
+]);
+
+/** All invoke/on channels the renderer may use (27.2). */
+const TRUSTED_CHANNELS = new Set([
+  'clubbox:shortcuts-get',
+  'clubbox:shortcuts-set',
+  'clubbox:has-web-session',
+  'clubbox:open-signin',
+  'clubbox:embedded-signin-show',
+  'clubbox:embedded-signin-hide',
+  'clubbox:embedded-signin-set-bounds',
+  'clubbox:set-zoom',
+  'clubbox:set-native-theme',
+  'clubbox:desktop-notification',
+  'clubbox:close-signin',
+  'clubbox:api-log-append',
+  'clubbox:api-log-stats',
+  'clubbox:open-api-log-folder',
+  'clubbox:run-api-triage',
+  'clubbox:clear-web-session',
+  'clubbox:ensure-realtime-config',
+  'clubbox:connection-status',
+  'clubbox:mic-access-status',
+  'clubbox:open-mic-settings',
+  'clubbox:pubnub-subscribe',
+  'clubbox:pubnub-resubscribe',
+  'clubbox:pubnub-set-paused',
+  'clubbox:pubnub-unsubscribe',
+  'ch:request',
+  'clubbox:lifecycle-done',
+]);
+
+function isAllowedShellChannel(channel) {
+  return typeof channel === 'string' && SHELL_CHANNELS.has(channel);
+}
+
+function isTrustedChannel(channel) {
+  return typeof channel === 'string' && TRUSTED_CHANNELS.has(channel);
+}
+
+function clampString(value, max) {
+  if (typeof value !== 'string') return '';
+  return value.length > max ? value.slice(0, max) : value;
+}
+
+function sanitizeNotificationPayload(payload) {
+  return {
+    title: clampString(payload && payload.title, 120) || 'Clubbox',
+    body: clampString(payload && payload.body, 500),
+  };
+}
+
+function sanitizeApiLogAppend(record) {
+  const bodyKeys = Array.isArray(record?.bodyKeys)
+    ? record.bodyKeys.filter((k) => typeof k === 'string').slice(0, 40).map((k) => clampString(k, 64))
+    : [];
+  return {
+    endpoint: clampString(record?.endpoint, 80),
+    status: Number(record?.status) || 0,
+    ok: record?.ok !== false,
+    error: clampString(record?.error, 200),
+    kind: clampString(record?.kind, 40) || 'web_api',
+    appVersion: clampString(record?.appVersion, 32),
+    bodyKeys,
+    timestamp: typeof record?.timestamp === 'string' ? clampString(record.timestamp, 40) : undefined,
+  };
+}
+
+module.exports = {
+  isAllowedEndpoint,
+  isPlainPayload,
+  pickHeaders,
+  isAllowedShellChannel,
+  isTrustedChannel,
+  clampString,
+  sanitizeNotificationPayload,
+  sanitizeApiLogAppend,
+  SHELL_CHANNELS,
+  TRUSTED_CHANNELS,
+};

@@ -11,6 +11,8 @@ export type RoomDetailsState = {
   monitorEnabled: boolean;
   voiceEffect: string;
   voiceEffectOptions: { id: string; label: string }[];
+  /** When custom Agora tracks do not send, effects stay local (G-20/G-21). */
+  voiceEffectsLocalOnly: boolean;
   spatialAudio: boolean;
   canMuteAll: boolean;
   canShare: boolean;
@@ -74,6 +76,7 @@ export function roomDetailsPanel(state: RoomDetailsState): SafeHtml {
             <option value="${opt.id}" ${state.voiceEffect === opt.id ? 'selected' : ''}>${opt.label}</option>
           `)}
         </select>
+        ${state.voiceEffectsLocalOnly ? html`<p class="list-note">${t('voiceEffectsLocalOnly')}</p>` : ''}
         <label class="form-label">
           <input type="checkbox" id="room-spatial-audio" data-action="toggle-spatial-audio" ${state.spatialAudio ? 'checked' : ''} />
           ${t('spatialAudio')}

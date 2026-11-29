@@ -18,6 +18,7 @@ import {
 import { roomSync } from '../api/roomSync.ts';
 import { t } from '../i18n/index.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
+import { electronAPI } from './electronApi.ts';
 
 export async function loadActivity(this: ClubboxApp): Promise<void> {
     if (this.activityItems == null && this.currentTab === 'activity') this.render();
@@ -328,10 +329,15 @@ export function pausePolls(this: ClubboxApp) : void {
     this.stopActivityRefresh();
     this.stopChatPolling();
     roomSync.pause();
+    // 26.2: pause PubNub only when not in a room (in-room long-poll stays up).
+    if (!this.currentChannel) {
+      void electronAPI()?.pubnubSetPaused?.(true);
+    }
   }
 
 export function resumePolls(this: ClubboxApp) : void {
     this.pollsPaused = false;
+    void electronAPI()?.pubnubSetPaused?.(false);
     if (this.me && this.currentTab !== 'login') {
       void this.refreshMe({ quiet: true });
     }

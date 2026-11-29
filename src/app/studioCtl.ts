@@ -127,6 +127,7 @@ export function setupHotkeys(this: ClubboxApp) {
           if (!this.currentChannel || !this.isMeSpeaker()) return;
           e.preventDefault();
           audioEngine.playSoundEffect(fx.id);
+          void agoraVoice.onPadPlay();
           this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
         }
       }
@@ -164,6 +165,7 @@ export function handleGlobalShortcut(this: ClubboxApp, action: string) : void {
     const fx = audioEngine.soundEffects.find((item) => item.hotkey === pad[1]);
     if (!fx) return;
     audioEngine.playSoundEffect(fx.id);
+    void agoraVoice.onPadPlay();
     this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
   }
 
@@ -316,6 +318,7 @@ export function applyAudioPrefs(this: ClubboxApp) : void {
     audioEngine.setExternalMonitor(this.audioPrefs.externalMonitor === true);
     audioEngine.setExternalDuckEnabled(this.audioPrefs.externalDuck !== false);
     audioEngine.setExternalDuckDb(this.audioPrefs.externalDuckDb ?? -12);
+    agoraVoice.setAiNoiseSuppressionPreferred(this.audioPrefs.aiNoiseSuppression === true);
     for (const [uid, volume] of Object.entries(this.audioPrefs.remoteVolumes)) {
       audioEngine.setRemoteVolume(uid, volume);
     }

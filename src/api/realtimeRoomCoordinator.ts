@@ -48,6 +48,9 @@ export class RealtimeRoomCoordinator {
   private pingTimer: number | null = null;
   private unsubMessage: (() => void) | null = null;
   private unsubStatus: (() => void) | null = null;
+  private lastAuthRefreshAt = 0;
+  private authRecoveryStopped = false;
+  private static readonly AUTH_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
   constructor(deps: RealtimeRoomCoordinatorDeps) {
     this.client = deps.client;
@@ -64,6 +67,11 @@ export class RealtimeRoomCoordinator {
     });
     this.unsubMessage = this.hub.onMessage((message) => this.handleRaw(message));
     this.unsubStatus = this.hub.onStatus((status) => {
+      if (status.reason === 'auth') {
+        void this.handleAuthFailure();
+        this.syncChatPolling();
+        return;
+      }
       this.reconnecting = status.reconnecting;
       this.callbacks.onStatus?.(status.reconnecting);
       if (status.reconnecting) this.callbacks.onUiMessage?.('Reconnecting…');
@@ -80,6 +88,7 @@ export class RealtimeRoomCoordinator {
   async enter(detail: CHChannelDetail): Promise<void> {
     this.channel = detail;
     this.chatMessages = [];
+    this.authRecoveryStopped = false;
     const channelId = detail.channel || String(detail.channel_id);
     const params: PubNubSubscribeParams = {
       channelId,
@@ -102,6 +111,48 @@ export class RealtimeRoomCoordinator {
     this.hub.unsubscribe();
     this.channel = null;
     this.chatMessages = [];
+    this.authRecoveryStopped = false;
+  }
+
+  /** 26.2: refresh pubnub_token from me / room snapshot; at most once per 5 min. */
+  private async handleAuthFailure(): Promise<void> {
+    if (!this.channel || this.authRecoveryStopped) return;
+    const now = Date.now();
+    if (this.lastAuthRefreshAt > 0 && now - this.lastAuthRefreshAt < RealtimeRoomCoordinator.AUTH_REFRESH_COOLDOWN_MS) {
+      this.authRecoveryStopped = true;
+      this.reconnecting = true;
+      this.callbacks.onStatus?.(true);
+      this.callbacks.onUiMessage?.('realtime-auth-refresh');
+      return;
+    }
+    this.lastAuthRefreshAt = now;
+    this.reconnecting = true;
+    this.callbacks.onStatus?.(true);
+    try {
+      const me = await this.client.getMe() as {
+        pubnub_token?: string | null;
+        pubnub_origin?: string | null;
+      };
+      const token = (typeof me.pubnub_token === 'string' && me.pubnub_token)
+        || this.channel.pubnub_token
+        || '';
+      if (!token) {
+        this.authRecoveryStopped = true;
+        this.callbacks.onUiMessage?.('realtime-auth-refresh');
+        return;
+      }
+      const next: CHChannelDetail = {
+        ...this.channel,
+        pubnub_token: token,
+        pubnub_origin: (typeof me.pubnub_origin === 'string' && me.pubnub_origin)
+          || this.channel.pubnub_origin
+          || 'clubhouse.pubnubapi.com',
+      };
+      await this.enter(next);
+    } catch {
+      this.authRecoveryStopped = true;
+      this.callbacks.onUiMessage?.('realtime-auth-refresh');
+    }
   }
 
   setChatOpen(open: boolean): void {

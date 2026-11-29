@@ -13,6 +13,8 @@ export type AgoraFacade = {
   switchToHost(token: string): void;
   leave(): void;
   setBroadcastMix(options: { soundboard: boolean; mic: boolean }): void;
+  /** Optional: lazy extras publish after a pad play (FakeAgora / 24.1b). */
+  publishExtras?(): void;
   lastJoin(): { role: string; token: string; published: boolean } | undefined;
   left: boolean;
 };
@@ -297,6 +299,8 @@ export class RoomSessionController {
   }
 
   playSoundboardWhileMicMuted(): void {
+    // Pad play lazily publishes the extras track (24.1b / G-19).
+    this.agora.publishExtras?.();
     this.agora.setBroadcastMix({ soundboard: true, mic: false });
   }
 

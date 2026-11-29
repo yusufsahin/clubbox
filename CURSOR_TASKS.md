@@ -2,16 +2,126 @@
 
 Each task below is a self-contained prompt. Paste one task at a time into Cursor (Agent mode), in order. Tasks build on each other, so finish and verify one before starting the next.
 
-_Last reviewed: 2026-10-11. “Uygulandı” means the code is in the tree. “Canlı doğrulandı” means it was exercised against the official Clubhouse web session. This pass is implemented; the live room, hand, invite, and chat capture is still outstanding._
+_Last reviewed: 2026-11-29 (code re-baseline, see "Re-baseline 2026-11-29" below). “Uygulandı” means the code is in the tree. “Canlı doğrulandı” means it was exercised against the official Clubhouse web session._
 
-### Next run (owner instruction, 2026-10-12 #8)
+### Next run (owner instruction, 2026-11-29 #9)
 
-Owner added Phase 23 (live room audio / Agora). Run it in order and respect the decision gate:
-- [ ] 23.1 Remove the DNS workarounds (wrong diagnosis)
-- [ ] 23.2 Make the real Agora join result visible
-- [ ] 23.3 A/B reference: clubhouse.com room in the same Electron — **STOP after this task and report** (decision gate)
-- [ ] then 23.4–23.5 (web path) **or** 23.6–23.8 (native SDK path), as the owner decides from the 23.3 result
-- [ ] then Phase 24 (Agora feature completeness) 24.1 → 24.7, on whichever voice path was chosen; 24.1 (broadcast mix) first
+Re-baselined against the code on 2026-11-29. Read "Re-baseline 2026-11-29" first; do not re-investigate what it lists as verified. Run in this order:
+Owner direction (2026-11-29): Clubbox is a **broadcast studio for Clubhouse**, not a full Clubhouse client. Focus on
+"what the studio sends reaches the room, and the room connection stays up". Moderation/social stay "Available in the
+Clubhouse app" unless Phase 29 proves otherwise.
+
+- [x] ~~31.1 mobile API spike~~ — **Won't (measured 2026-11-29): mobile sign-in is reCAPTCHA-gated, see Phase 31 header.** All of Phase 31 is closed; do not start it.
+- [x] 25.2 — classify Agora errors, log level toggle, rename agoraDnsFailed
+- [x] 24.1b — pads and voice effects reach the room; measure that the extras track sends (G-19…G-21)
+- [x] 24.2 — reconnect + quality
+- [x] 24.3 — token lifecycle
+- [x] 24.6 — leave on quit/suspend
+- [x] 26.1 — PubNub drop reasons
+- [x] 26.2 — PubNub auth recovery
+- [x] 27.1 — sandbox the sign-in windows
+- [x] 25.1 — docs re-baseline
+- [x] 25.3 — voice cleanup
+- [x] 25.4 — api-log retention
+- [x] 24.4 — device hot-swap
+- [x] 29.1 — write LIVE-CHECK.md, then **STOP** (owner runs it; 29.2 after the report)
+- [x] 29.2 — apply live-check-2026-11-29 (partial session: join/leave/audio/music)
+- [x] 27.2 — IPC and CSP review
+- [x] 24.5 — speaking indicators
+- [x] 24.7 — noise suppression
+- Phase 30: Won't for now — live-check 2026-11-29 saw no community moderation 2xx on `/web_api/` (checklist M*/S* NOT SEEN).
+- **Parked (owner, 2026-11-29) — do not start:** Phase 28 (file split; do a split only when a task above must touch
+  that file anyway, as a separate pure-move commit), Phase 30 (community features; reopen only if 29.2 shows a
+  community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
+- Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
+
+### Last autonomous run (2026-11-29 #13)
+
+- Stopped: Next-run all [x]; `api:triage` → NO NEW FAILURES; Active order empty. Parked only (28 / 30 / 23.5 / ST-9).
+- Owner gates anything further: unpark a phase, answer Q-25.2 / Q-24.2 / Q-26.2 / Q-19, or run live AI NS / LIVE-CHECK M*/S*.
+
+### Previous autonomous run (2026-11-29 #12)
+
+- Done: room-bar 1024 overflow fix (Phase 18.4 foldable + `⋯` menu + container queries). `room-bar-layout` e2e 8/8 green.
+- Active order still empty (parked only). Optional owner: live-toggle AI NS; full LIVE-CHECK M*/S*; Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+- Blocked / deferred: ST-9; parked Phase 28/23.5/30.
+
+### Previous autonomous run (2026-11-29 #11)
+
+- Done: re-checked Next-run checklist (all [x]); `npm run api:triage` → **NO NEW FAILURES**.
+- Stopped: Active order complete through 24.7; only parked items remain (Phase 28 / 30 / 23.5 / ST-9) — do not start.
+- Note: `room-bar-layout` e2e still fails at 1024px (pre-existing). Optional owner: live-toggle AI NS; full LIVE-CHECK M*/S*;
+  answer Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+- Blocked / deferred: ST-9; parked Phase 28/23.5/30.
+
+### Previous autonomous run (2026-11-29 #10)
+
+- Done: **24.7** AI noise suppression (agora-extension-ai-denoiser 2.0.2; Settings › Audio off-by-default;
+  music-mode bypass; CSP `script-src 'wasm-unsafe-eval' blob:`; WASM ~6 MB copied to `dist/denoiser`).
+- Tests: `npm test` green (unit 50+243, BDD 197); `tsc`/`lint`/`build` green; theme e2e settings screenshots refreshed.
+- Note: `room-bar-layout` e2e still fails at 1024px (scrollWidth 597 > 463) light+dark — pre-existing, unrelated to 24.7.
+- Next: Status Active order empty (parked only).
+
+### Previous run (owner instruction, 2026-10-12 #8)
+
+Owner added Phase 23 (live room audio / Agora). Superseded by the 2026-11-29 re-baseline:
+- [x] 23.1 Remove the DNS workarounds (wrong diagnosis) — done in code (no agoraEdge / AsyncDns / host resolver / USE_TURN_IP; CLUBBOX_NETLOG opt-in present)
+- [~] 23.2 Make the real Agora join result visible — partly done; leftovers moved to 25.2
+- [x] 23.3 A/B reference — not needed: owner confirmed live audio works (Q-23, 2026-11-29)
+- [x] 23.4, 23.6–23.8 — closed (web path decided); 23.5 optional, unscheduled
+- [~] Phase 24 — 24.1 partly done (second extras track for VB-Cable / system audio, commits 08d8344, 8d86c0d, 49f967a); rest open
+
+## Re-baseline 2026-11-29 (verified facts — do not re-investigate)
+
+```text
+Checks (2026-11-29, main @ ef5de6d, v2.4.10): tsc 0 errors; eslint clean; unit 29 + 209 pass; BDD 197 scenarios /
+1141 steps pass; only ST-9 @pending. webApiRoutes.json: 81 routes = 19 observed, 42 bundle, 15 community, 5 in-bundle.
+
+Voice (src/audio/agoraVoice.ts, 559 lines):
+- Web SDK path is the one in use. join() = setClientRole + client.join(appId, channel, token, uid); NO join timeout and
+  NO cloud proxy, on purpose (comment at the top of the file: a timeout that calls leave() hides the real gateway
+  result). Phase 23.2 steps 3–4 (20 s timeout, proxy) are therefore SUPERSEDED — do not reintroduce them.
+- Mic: AgoraRTC.createMicrophoneAudioTrack (SDK capture; Clubbox's own getUserMedia is stopped first), profile from
+  src/audio/agoraPublishPlan.ts agoraMicProfile(). audioEngine.adoptMicrophoneTrack() feeds it into Web Audio for the
+  VU meter / monitor / recording.
+- Extras: ensureExtrasPublished() publishes a SECOND track only when an external device is chosen
+  (src/audio/audioSetupWizard.ts extrasCaptureMode): device id → createMicrophoneAudioTrack on that device (VB-Cable);
+  SYSTEM_AUDIO_DEVICE_ID → createCustomAudioTrack(audioEngine.getBroadcastExtrasTrack()); no device → 'none'.
+- CONSEQUENCES (open gaps):
+  G-19 Soundboard pads reach the room ONLY in 'custom-dest' (system audio) mode. With no external device they are
+       local-only, although the room bar shows Sounds (RH-15) and room_host.feature expects the pad in the broadcast mix.
+  G-20 Voice effects (audioEngine.wireMicEffects) never reach the room: the published mic is the raw SDK capture.
+  G-21 Whether a createCustomAudioTrack actually carries audio has never been measured (the old comment says custom
+       tracks "stayed silent"). No getLocalAudioStats() check exists.
+- Present: connection-state-change + exception → api-log ('agora_connection'), volume-indicator, remote mute,
+  music-mode republish keeping mute (keepMicMuteOnRepublish).
+- Missing: token-privilege-will-expire / did-expire + renewToken; auto-rejoin; network-quality; getRTCStats /
+  getRemoteAudioStats; AgoraRTC.onMicrophoneChanged / onPlaybackDeviceChanged / track.setDevice; leave on
+  before-quit / powerMonitor suspend; AI denoiser; src/audio/agoraErrors.ts (classifier) does not exist.
+- setLogLevel(1) (INFO) is hard-coded in loadSdk() with the comment "revert to 3 when stable".
+- clubboxApp.ts onConnectionProblem shows i18n key `agoraDnsFailed` — the key name repeats the wrong DNS diagnosis
+  (the text itself is fine).
+- agoraVoice.appId has a hard-coded fallback literal; config (crawler) value wins when present.
+
+Realtime / API (owner's local redacted api-log, 2026-11-14 … 11-27, shapes and counts only):
+- Seen: me, get_channels(→feed) 200×40 / 403×6, search_users 200×53, get_profile, get_conversation(s),
+  get_create_channel_targets, get_edge_stories, get_group_suggested_invites, get_user_social_clubs, bundle_crawl.
+- 403s are "Authentication credentials were not provided." (dead web session; recovery shipped in ef5de6d).
+- pubnub_status logged 5× { status: 0, error: "disconnected" } — reason/category is not logged, so the cause is unknown.
+- NOT seen in that window: join_channel, active_ping, audience_reply, become_speaker, any agora_* row, any community
+  route. So the room / hand / invite / moderation paths have no fresh live evidence.
+
+Product decisions already final (do not reopen): web client has no moderation, unfollow, followers lists, events,
+notifications (docs/api/web-client-methods.md "Not in the web client"); no auto-update / publishing (Task 0.6 step 5);
+no mobile API; no reCAPTCHA.
+
+Electron: main window contextIsolation:true, nodeIntegration:false (sandbox default). Sign-in window and its popups
+(electron/main.cjs ~L655–L690) set sandbox:false although electron/signinPreload.cjs only requires `webFrame`
+(available in sandboxed preloads).
+
+Size hot spots: src/app/clubboxApp.ts 2408 lines, electron/main.cjs 1646, src/api/client.ts 1538,
+src/audio/audioEngine.ts 1514.
+```
 
 ### Previous run (owner instruction, 2026-10-12 #7)
 
@@ -20,13 +130,22 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 - [x] Phase 22 — hallway room types (HAL-9): chips, sparse load-more, badges, empty state
 - [x] npm test + e2e + light/dark hallway screenshots; PRD HAL-9 Today; commit; stop
 
-### Last autonomous run (2026-10-12 #recheck)
+### Last autonomous run (2026-11-29 #9)
 
-- Done: nothing new — Phase 22 already shipped (`6bb38ce`); triage clean; no Phase 23 in CURSOR_TASKS.
-- Blocked / deferred: ST-9 Restream (`@pending @deferred`) until you schedule it.
-- Questions for the owner: schedule ST-9, or add the next phase to CURSOR_TASKS.md.
+- Done: **29.2** (partial live-check) + **27.2** IPC/CSP review.
+- Next: 24.5 → 24.7.
+- Blocked / deferred: ST-9; parked Phase 28/23.5. Optional live: full M*/S* checklist, G-21 bitrate, 24.4/27.1.
+- Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
 
 ### Questions for the owner
+
+- **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
+- **Q-24.2 (2026-11-29) — network drop BDD?** `room_listener.feature` has no "network drop reconnects" scenario. 24.2 covered `planConnectionDrop` in unit tests. Add the BDD scenario, or keep unit-only?
+- **Q-26.2 (2026-11-29) — PubNub 403 BDD?** `room_realtime.feature` has no auth-recovery scenario. 26.2 covered 403/400/pause in `pubnubClient.test.cjs`; `FakePubNub.simulateAuthFailureOnce` is ready. Add a BDD scenario, or keep unit-only?
+- **Q-23 (2026-11-29) — does live room audio work today?** Answered 2026-11-29: **yes, live room audio works** (web SDK path). 23.3, 23.4, 23.6, 23.7, 23.8 are closed as "web path, decided — not needed". 23.5 (rooms with is_web_listening_enabled=false) stays optional and unscheduled. Phase 24 runs on the web path only; ignore every "Native equivalent" line.
+- **Q-31 (2026-11-29) — mobile API spike.** Approved by the owner ("evet", 2026-11-29). Known blocker to check first: clubhouse-py's `complete_phone_number_auth` body has `rc_token` (reCAPTCHA), `safety_net_nonce`, `safety_net_response`, sent as null. If the server now rejects sign-in without them, Phase 31 ends as "Won't" — the agent must not build reCAPTCHA or attestation workarounds. Use a spare Clubhouse account for the first sign-in if you have one (the phone app may be signed out).
+- **Q-19 (2026-11-29) — pads without an external device.** 24.1b makes pads reach the room through a mixed extras track. If 24.1b's measurement (G-21) proves custom tracks stay silent, choose: (a) remove Sounds from the room bar (feature change by the owner), or (b) keep pads as "local only" with a visible label.
+- **Q-29 (2026-11-29) — LIVE-CHECK.** Partial answer 2026-11-29: join/leave/audio/music OK (`docs/history/live-check-2026-11-29.md`). Moderation + social panels still NOT SEEN — optional second pass.
 
 - **ACC-1 wording:** Sign-in is now a visible Clubhouse `/signin` surface embedded in the main window (BrowserView), not a separate BrowserWindow. Should `features/account.feature` ACC-1 say “visible Clubhouse sign-in surface” instead of “visible window”? (Feature file not edited by the agent.)
 - **RH-15 vs studio cockpit (2026-10-26):** Answered — restore the pre–Phase 18 studio bar. Feature + PRD + NAVIGATION updated so Hear myself and Music Mode are on the bar.
@@ -39,11 +158,16 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 
 | Order | Task | Status |
 | --- | --- | --- |
-| 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; real join error not yet visible; web vs native SDK decision gate at 23.3 | Open — spec + evidence in `docs/history/agora-voice-dns-fix.md` |
-| 0b | **Phase 24 Agora feature completeness** — broadcast mix (soundboard/music/effects not sent today), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | Open — after Phase 23 |
+| 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
+| 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |
+| 0c | **Phase 25 State truth + voice diagnostics** | 25.1–25.4 Uygulandı |
+| 0d | **Phase 26 PubNub robustness** · **Phase 27 Electron hardening** | 26.1–26.2, 27.1–27.2 Uygulandı |
+| 0e | **Phase 29 Owner live-verification pass** | 29.1–29.2 Uygulandı (partial live-check; M*/S* optional) |
+| — | **Phase 28 File split** · **Phase 30 Community feature candidates** | Parked by owner 2026-11-29 (studio focus). Phase 30's features move to the mobile transport (31.4) if 31.1 succeeds. |
+| — | **Phase 31 Mobile API transport (Clubdeck path)** | **Won't (2026-11-29)** — mobile sign-in is reCAPTCHA-gated; code never delivered without a valid `rc_token`; faking it is forbidden |
 | 1 | **0.7 Review fixes (2026-10-11 #2)** — navigation guard, packaged recorder, clip worklet path, auto-armed clip buffer, 429/visibility, CORS proxy token leak | Uygulandı |
 | 1b | **0.8 Followers / following / friends lists** — bundle scan + labeled UI hunt; live UI uses only counts + mutual lists | Uygulandı for counts, mutual names, and chat people. The public web bundle does not contain get_followers, get_following, or get_online_friends. get_friend_zone_match and get_social_club_members are in-bundle and not called. The labeled click-through still needs a signed-in session. |
-| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | **Idle** — Phases 12–**22** done. Only ST-9 Restream remains `@deferred`. |
+| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done. **Active order (2026-11-29, studio focus):** complete through 24.7. Parked: Phase 28, Phase 30, 23.5, ST-9. |
 | — | **10.1** / **10.2** / **10.4** / **10.5** / **11.0** / **11.8 (warn)** | Uygulandı |
 | 1c | **0.9 / 12.2 Verified by use** — request log + in-app triage (no recorder) | Uygulandı. Verified by use: endpoints the owner exercises become `observed` via userData `api-log` + startup triage / `npm run api:triage` (list grows with normal use). |
 | 2 | **0.6 Community Guidelines risk** — hidden reCAPTCHA sign-in, polling, recording, distribution | Uygulandı (code). Sign-in is a visible clubhouse.com window, polling pauses when the window is hidden, recording is opt-in, and there is no publish config. A public release is still your decision. |
@@ -69,7 +193,10 @@ Key files:
   - src/api/roomSync.ts         — polls get_channel (only where supported); RoomUpdateSource boundary for PubNub
   - src/api/sandboxData.ts      — all mock data (sandbox only)
   - src/audio/audioEngine.ts    — Web Audio graph, recorder, clip worklet (public/clip-processor.js), soundboard
-  - src/audio/agoraVoice.ts     — Agora live client, host/audience roles, custom broadcast track
+  - src/audio/agoraVoice.ts     — Agora live client, host/audience roles, SDK mic track + optional extras track
+  - src/audio/agoraPublishPlan.ts — pure publish decisions (mic/extras profiles, republish rules); unit-tested
+  - src/audio/audioSetupWizard.ts — extrasCaptureMode (which extras path), cable check
+  - electron/pubnubClient.cjs   — PubNub v2 long-poll subscribe + backoff; electron/ipcGuard.cjs — IPC sender checks
   - electron/main.cjs — windows, IPC, bundle crawl → userData/realtime-config.json only (api:discover writes project artifacts), PubNub, api-log
   - electron/apiRecorder.cjs, electron/redact.cjs, scripts/api-docs.mjs — capture + redaction + docs (docs/api/*.md)
 Rules:
@@ -467,6 +594,51 @@ Acceptance: the packaged app plays a live room with the Native engine on a clean
 
 ## Phase 24 — Agora feature completeness (owner review 2026-10-12: "agora implementasyonu eksik")
 
+> **2026-11-29 re-scope.** Web path confirmed by the owner (Q-23: live room audio works). Ignore every "Native
+> equivalent" line. 24.1 steps 1 and 3 are partly done (extras track exists for VB-Cable / system audio) — run
+> **Task 24.1b** below instead of 24.1. 24.2–24.7 are unchanged and still open. The gap analysis below is from
+> 2026-10-12; the current one is "Re-baseline 2026-11-29" (G-19 … G-21).
+
+### Task 24.1b — Pads and voice effects into the room; prove the extras track sends (G-19, G-20, G-21)
+
+```text
+Files: src/audio/agoraVoice.ts, src/audio/audioSetupWizard.ts (extrasCaptureMode), src/audio/agoraPublishPlan.ts,
+src/audio/audioEngine.ts (getBroadcastExtrasTrack, refreshExtrasDestination, wireMicEffects, soundpadGain),
+src/app/settingsCtl.ts (Connection status), src/i18n/{en,tr}.ts, features/room_host.feature (read only).
+
+1. Measurement first (G-21). Add agoraVoice.getSendStats(): for each published local track return
+   { kind: 'mic'|'extras', sendBitrate, sendVolumeLevel, muted } from client.getLocalAudioStats() and
+   track.getVolumeLevel(). Settings › Advanced › Connection status shows "Broadcast extras: sending ✓/✗"
+   (✓ = sendBitrate > 0 AND sendVolumeLevel > 0 within the last 3 s while a pad plays). Refresh every 1 s only while the
+   panel is open and the window is visible. Log the shape (numbers only) once per publish to api-log kind 'audio'.
+   Before creating a custom track: await audioEngine.ensureAudioContext(); the AudioContext must be 'running' and
+   48000 Hz — log both.
+2. Pads without an external device (G-19). Change extrasCaptureMode to return 'custom-dest' when no external device
+   is chosen BUT the user is a speaker and audioEngine has pads loaded (new pure fn
+   extrasCaptureModeFor({deviceId, systemId, padsLoaded, isSpeaker}) in agoraPublishPlan.ts; keep the old function as a
+   wrapper so callers compile). Publish lazily: create/publish the extras custom track on the FIRST pad play in a room
+   (not at join), unpublish after 60 s of silence on the extras bus (avoid an always-on second stream).
+   Ensure soundpadGain → extrasDest is connected in refreshExtrasDestination for this mode.
+3. If step 1 shows custom tracks send 0 bitrate on this machine: STOP, revert step 2, write the numbers under Q-19
+   in "Questions for the owner" and continue with 24.2.
+4. Voice effects (G-20). When voiceEffects.applied !== 'none' and the user is a speaker:
+   - preferred: build the processed voice from the SDK mic MediaStreamTrack (already adopted into Web Audio) →
+     effect chain → a MediaStreamAudioDestinationNode → createCustomAudioTrack, publish it, and
+     localAudioTrack.setEnabled(false) on the raw mic (keep the raw track object so mute signalling still works via
+     setMuted on the custom track). When the effect goes back to 'none', republish the raw mic (reuse the music-mode
+     republish path; keep mute with keepMicMuteOnRepublish).
+   - Pure helper voicePublishPlan({effect, musicMode, customTrackSends}) → 'raw-mic' | 'processed-custom'
+     in agoraPublishPlan.ts with unit tests. If customTrackSends is false (step 1), always 'raw-mic' and show
+     "Voice effects are heard only by you" (en) / "Ses efektleri yalnızca sana duyulur" (tr) next to the effect picker.
+5. Tests: unit tests for extrasCaptureModeFor and voicePublishPlan (tests/agoraPublishPlan.test.ts); BDD
+   room_host "the broadcast mix sent to Agora contains the soundboard signal" must pass with the fake transport
+   asserting the extras track is published after a pad plays (features/support/fakeAgora.ts may gain a
+   publishedTracks list; do not edit the .feature).
+Acceptance: Connection status shows "sending ✓" while a pad plays with NO external device; owner's phone in the same
+room hears the pad and the voice effect (manual, note result in the commit message). tsc, lint, npm test, build green.
+Commit "24.1b: pads and voice effects reach the room".
+```
+
 ```text
 Context: Phase 23 only makes the voice connection work. This phase covers what Agora gives us once connected.
 Gap analysis of src/audio/agoraVoice.ts (2026-10-12, 429 lines):
@@ -594,4 +766,421 @@ Acceptance: toggle works live without republish; music mode bypasses it. Commit.
   capture (does clubhouse.com open an RTM connection in the 23.3 A/B window?) — never invent RTM usage.
 - Channel encryption: if the 23.3 capture shows clubhouse.com calling setEncryptionConfig, that becomes a Phase 23.4
   item (join would succeed but audio would be silent without it).
+```
+
+---
+
+## Phase 25 — State truth + voice diagnostics leftovers (2026-11-29)
+
+```text
+Context: "Re-baseline 2026-11-29" at the top of this file. No owner involvement. No live traffic.
+Rules: Project context + Phase 23 logging rules (shapes only: lengths, ≤4-char prefixes, key names; never tokens,
+app ids, phone numbers, cookies).
+```
+
+### Task 25.1 — Make the docs match the code
+
+```text
+1. docs/product/PRD.md §4 catalog "Today" column — change ONLY rows where the code proves a different state, and add
+   a footnote "re-baselined 2026-11-29 from code; live state per Phase 29":
+   - ST-3 soundboard: add "(local only unless an external/system-audio device is chosen — G-19)".
+   - ST-7 voice effects: add "(local only — G-20)".
+   - RH-2 speak: keep ✅*.
+   Do not promote any 🧪 row to ✅ — that needs live evidence (Phase 29).
+2. docs/product/DESIGN.md §8 gap table: add rows G-19, G-20, G-21 (text from the re-baseline block), status Open,
+   owner "24.1b". Add G-22 "PubNub disconnect reason not logged" (→ 26.1) and G-23 "Sign-in window sandbox:false"
+   (→ 27.1).
+3. docs/product/DESIGN.md §5.2 Agora: one paragraph describing the current publish model (SDK mic track + optional
+   extras track; when each is published), copied from the re-baseline facts.
+Acceptance: npm run test:trace green (trace links PRD ↔ features ↔ tasks). Commit "25.1: re-baseline docs".
+```
+
+### Task 25.2 — Voice diagnostics leftovers from 23.2
+
+```text
+Files: src/audio/agoraVoice.ts, new src/audio/agoraErrors.ts, src/app/settingsCtl.ts, src/ui/views/settings.ts,
+src/app/clubboxApp.ts, src/i18n/{en,tr}.ts, tests/agoraErrors.test.ts, features/room_listener.feature (read only).
+1. src/audio/agoraErrors.ts (pure, no SDK import):
+   classifyAgoraError(code: string | undefined, reason?: string):
+     'network-block' (CAN_NOT_GET_GATEWAY_SERVER, WS_ERR, WS_ABORT not caused by LEAVE, NETWORK_ERROR, NETWORK_TIMEOUT)
+     | 'auth' (INVALID_TOKEN, TOKEN_EXPIRED, INVALID_VENDOR_KEY, INVALID_APP_ID, DYNAMIC_KEY_*)
+     | 'banned' (UID_BANNED, CHANNEL_BANNED, IP_BANNED)
+     | 'device' (NOT_READABLE, PERMISSION_DENIED, DEVICE_NOT_FOUND, MEDIA_OPTION_INVALID)
+     | 'left' (LEAVE)
+     | 'unknown'.
+   reconnectPolicy(kind, attempt) → { action: 'rejoin' | 'fresh-token-rejoin' | 'stop' | 'none', delayMs } with
+   backoff 2 s, 5 s, 15 s and max 3 attempts (used by 24.2). Unit-test every branch.
+2. join() failure and connection-state-change log the classification next to the code (api-log kind 'audio').
+3. Log level: setLogLevel(3) by default; setLogLevel(1) only in dev builds (import.meta.env.DEV) or when
+   localStorage 'clubbox.agoraDebug' === '1'. Settings › Advanced gets "Verbose voice log" (tr: "Ayrıntılı ses
+   günlüğü") bound to that key; takes effect on the next room join (say so in the hint text).
+4. Rename i18n key agoraDnsFailed → agoraConnectionLost in en.ts, tr.ts and clubboxApp.ts. When the classification is
+   'banned' show a new key agoraBanned ("You can't join this room's audio." / "Bu odanın sesine katılamıyorsun.") and
+   do not suggest rejoining; 'device' → the existing microphone error strings.
+5. Settings › Advanced › Connection status: the Agora row shows the last join result as "<classification> · <code>"
+   (or "Joined"), not only ✓/✗.
+6. BDD: if room_listener.feature already has a "voice failure shows its reason" scenario, make it pass via
+   features/support/fakeAgora.ts (simulate code INVALID_TOKEN). If it does not exist, do NOT add it to the feature
+   file — add a unit test instead and write a question for the owner.
+Acceptance: tsc, lint, npm test, build green; grep finds no agoraDnsFailed. Commit "25.2: classify Agora errors".
+```
+
+### Task 25.3 — Remove stale comments and dead fallbacks in the voice path
+
+```text
+1. agoraVoice.ts: delete the "INFO while diagnosing live join; revert to 3 when stable" comment (25.2 handles level).
+   Keep the top-of-file comment about no join timeout (it is the decision record) and append
+   "(decided 2026-10, see CURSOR_TASKS re-baseline 2026-11-29)".
+2. Hard-coded appId fallback: keep it, but (a) move it to a named constant AGORA_APP_ID_FALLBACK next to the other
+   bundle-derived config defaults in src/api/client.ts, (b) verify logAgora logs 'source=fallback' when it is used,
+   (c) never print the value. Unit test: the config (crawler) value wins over the fallback.
+3. README: "Known log noise" note — Agora "-105 Failed to resolve address … edge.agora.io" lines come from IPv6 AAAA
+   lookups and are harmless (see docs/history/agora-voice-dns-fix.md). Only if README has no such note yet.
+Acceptance: green suite. Commit "25.3: voice path cleanup".
+```
+
+### Task 25.4 — Keep enough request-log history to verify
+
+```text
+Problem: the owner's api-log holds only three day files (11-14, 11-26, 11-27); room paths were never logged in that
+window, so triage cannot promote them.
+1. electron/apiLog.cjs: read the current pruning rule (unlinkSync of the oldest file). Keep at least 14 day files or
+   5 MB total, whichever is smaller; make both named constants and unit-test the pruning (electron/apiLog.test.cjs).
+2. Settings › Advanced › API Health: a line "Request log: N days, X KB" and a button "Open log folder"
+   (shell.openPath on userData/api-log via an IPC that takes no arguments; add it to the electron/ipcGuard.cjs
+   allow-list). en + tr strings.
+Acceptance: green suite. Commit "25.4: api-log retention".
+```
+
+## Phase 26 — Realtime (PubNub) robustness (2026-11-29)
+
+```text
+Evidence: the owner's api-log has 5× pubnub_status { status: 0, error: "disconnected" } and no reason.
+electron/pubnubClient.cjs pollOnce() catches the error and calls scheduleReconnect(reason), but the reason never
+reaches main.cjs logRealtimeShape (it only logs 'reconnecting' / 'disconnected'). A 401/403 (expired pubnub_token)
+is retried forever with backoff instead of refreshing the token.
+```
+
+### Task 26.1 — Log why PubNub dropped
+
+```text
+1. pubnubClient.cjs: emitStatus carries { reason, httpStatus } from scheduleReconnect (httpStatus parsed from
+   "PubNub HTTP <n>"; reason one of: http_<n>, invalid_json, network, timeout, aborted).
+2. main.cjs onStatus: logRealtimeShape gets error: reason and status: httpStatus || 0. Shapes only — never the URL
+   (it contains the subscribe key and the auth token).
+3. Unit tests in electron/pubnubClient.test.cjs for each reason.
+Acceptance: green suite. Commit "26.1: PubNub drop reasons".
+```
+
+### Task 26.2 — Recover from auth failures instead of looping
+
+```text
+1. On httpStatus 401 or 403: stop the loop, emit { connected:false, reason:'auth' } once, and let the renderer
+   refresh (existing 'clubbox:pubnub-status' channel). The renderer re-reads pubnub_token from POST /web_api/me
+   (observed; me returns pubnub_token + pubnub_origin) or from the room's join_channel snapshot, then restarts the
+   subscription (src/api/realtimeRoomCoordinator.ts / src/api/pubnubRoomSource.ts). At most one refresh per 5 min;
+   after a second auth failure show the existing realtimeReconnecting banner with the Refresh (Ctrl+P) hint and stop.
+2. On 400 caused by a channel without grant (channel_speakers.* when not a moderator): drop that channel and
+   resubscribe without it (docs/api/realtime.md already says subscribing without the grant fails) — test it.
+3. Pause the loop when the window has been hidden > 2 min and the user is not in a room (polling rule).
+4. Tests: unit (pubnubClient), BDD room_realtime with features/support/fakePubnub.ts returning 403 once.
+Acceptance: green suite; no tight retry loop on 403 in the fake. Commit "26.2: PubNub auth recovery".
+```
+
+## Phase 27 — Electron hardening (2026-11-29)
+
+### Task 27.1 — Sandbox the sign-in window and its popups
+
+```text
+electron/main.cjs ~L655–L690: signInWindow and its child windows set sandbox:false. electron/signinPreload.cjs only
+requires `webFrame` from 'electron', which sandboxed preloads may use.
+1. Set sandbox:true on both. If signinPreload.cjs uses anything not available in a sandboxed preload (fs, path,
+   process.env beyond what is exposed), move that to main via ipcRenderer and validate the channel in
+   electron/ipcGuard.cjs.
+2. Popups from the sign-in window: keep setWindowOpenHandler; make sure every child also gets the will-navigate
+   guard (isClubhouseHttps) — add it if missing.
+3. Extract all webPreferences objects into named constants in a new electron/windowPrefs.cjs and unit-test that each
+   has contextIsolation:true, nodeIntegration:false and sandbox !== false (electron/windowPrefs.test.cjs, added to
+   test:unit in package.json).
+4. Manual: the owner signs in once with the TR phone flow (phoneAuthFix still works); note it in the commit.
+Acceptance: test:unit green; e2e sandbox-smoke green. Commit "27.1: sandbox sign-in windows".
+```
+
+### Task 27.2 — IPC and CSP review
+
+```text
+1. List every ipcMain.handle / ipcMain.on in electron/main.cjs (22 today). For each: sender check through ipcGuard
+   (app origin only), argument validation (type, length caps), and no path/URL taken from the renderer without an
+   allow-list. Fix gaps; one guard test per handler group.
+2. index.html CSP: confirm no bare https:/wss: sources and no 'unsafe-eval'. ('wasm-unsafe-eval' belongs to 24.7.)
+3. Write the table (channel → guard → validation) into docs/product/DESIGN.md §1 Constraints as "IPC surface".
+Acceptance: green suite. Commit "27.2: IPC surface review".
+```
+
+## Phase 28 — Split the four largest files, no behaviour change (2026-11-29)
+
+```text
+Rule for every 28.x task: pure moves. No renamed public methods, no logic edits, no new features. Before: run
+npm test and note the counts. After: identical counts; tsc, lint, build and test:e2e green. One commit per task.
+If a move needs a logic change to compile, stop and leave it for a separate task.
+```
+
+### Task 28.1 — src/app/clubboxApp.ts (2408 lines → ≤ 900)
+
+```text
+Move cohesive blocks next to the existing controllers and wire them through src/app/wireControllers.ts:
+- Agora / PubNub event wiring (onRemoteMute, onConnectionProblem, pubnub status) → src/app/realtimeWiring.ts
+- toast / banner / render scheduling helpers → src/app/uiFeedback.ts
+- sign-in window state + auth gate glue → src/app/authCtl.ts (src/app/authGate.ts stays pure)
+- keyboard shortcut registration → src/app/shortcutsCtl.ts (src/shortcuts.ts stays the key map)
+```
+
+### Task 28.2 — electron/main.cjs (1646 lines → ≤ 700)
+
+```text
+CommonJS modules under electron/: windows.cjs (main + sign-in windows, navigation guards; uses windowPrefs.cjs from
+27.1), ipcHandlers.cjs (all ipcMain registrations), webSession.cjs (cookies, session adoption, dead-session recovery
+from ef5de6d), realtime.cjs (PubNub wiring, bundle crawl → realtime-config.json), media.cjs (permission and
+display-media handlers). The "electron/**/*" glob in package.json build.files already ships them — verify, and keep
+"!electron/**/*.test.cjs".
+```
+
+### Task 28.3 — src/api/client.ts (1538 lines → ≤ 800)
+
+```text
+Move feature groups into src/api/client/*.ts as plain functions that take the client/transport: rooms
+(join/leave/ping/hand/speaker/title/reactions), messages (conversations, house messages), social (profile, follow,
+search), houses/replays. ClubhouseApiClient keeps request(), config, health and delegates with the same method names.
+tests/contract.test.ts must pass unchanged.
+```
+
+### Task 28.4 — src/audio/audioEngine.ts (1514 lines → ≤ 800)
+
+```text
+Extract: soundpad (pads, hotkeys, soundpadGain) → src/audio/soundpad.ts; recorder + clip buffer →
+src/audio/recorder.ts; external input (startExternal, adoptExternalTrack, duck) → src/audio/externalInput.ts.
+audioEngine stays the graph owner and facade with the same public API. scripts/check-clip-worklet.mjs stays green.
+```
+
+## Phase 29 — Owner live-verification pass (decision gate) (2026-11-29)
+
+```text
+Why: the room paths (join, ping, hand, become_speaker, chat) and every community moderation route have no fresh live
+evidence (re-baseline). The Hard rules forbid automating live actions, so the owner does this by hand; Clubbox only
+logs (Verified by use, Task 12.2) and triage promotes or disables routes.
+```
+
+### Task 29.1 — Write the checklist and the triage expectations, then STOP
+
+```text
+1. Create docs/product/LIVE-CHECK.md: a numbered checklist the owner follows in ONE session (~20 min). Each line
+   names the expected api-log endpoint and what "pass" looks like:
+   Listener: join a public room (join_channel, agora_join ok) · hear audio · send a chat line (send_channel_message)
+   · react (emoji_reaction) · raise + lower hand (audience_reply) · leave (leave_channel).
+   Host (own room, friends-only, replays off): create (create_channel) · speak, the phone hears you · play a pad, the
+   phone hears it (24.1b) · voice effect, the phone hears it · rename (set_channel_title).
+   Moderation (Experimental actions ON; second account = the owner's phone): invite_speaker · mute_speaker ·
+   make_moderator · uninvite_speaker · change_handraise_settings · invite_to_existing_channel · end_channel. Once each.
+   Social: open the panels that call get_online_friends, get_notifications, get_events (Experimental ON).
+   After: Settings › Advanced › API Health → "Copy redacted report", paste into docs/history/live-check-<date>.md
+   (redacted shapes only).
+2. npm run api:triage prints one row per checklist line: PASS (2xx seen), FAIL (status + classification) or
+   NOT SEEN. Community routes with 2xx are promoted to observed in electron/webApiRoutes.json; 404/405 become
+   unsupported (existing promotion logic — add a test if the "unsupported on 404" write-back is missing).
+3. STOP. Under "Last autonomous run" write: "Waiting for owner LIVE-CHECK (Q-29)".
+Acceptance: LIVE-CHECK.md exists; a triage dry-run on tests/fixtures/api-log/sample.jsonl prints the table.
+Commit "29.1: live check protocol".
+```
+
+### Task 29.2 — Apply the owner's results
+
+```text
+Run only after docs/history/live-check-<date>.md exists.
+1. npm run api:triage; commit the evidence changes in webApiRoutes.json plus regenerated docs (npm run api:docs).
+2. Every FAIL becomes a failing test in tests/live-failures/ (existing pattern), then a fix, then a commit.
+3. PRD "Today": rows whose endpoints all PASSED → ✅; rows whose community endpoints 404'd → "Available in the
+   Clubhouse app" (the unsupported UI exists) and Priority "Won't (web)".
+4. Phase 30 stays parked either way (owner, 2026-11-29). Record the fact only: if ANY community route answered 2xx,
+   write "Phase 30 possible — ask owner" under Questions for the owner; otherwise write
+   "Phase 30: Won't — /web_api does not accept mobile endpoint names (live-check <date>)" in the Status table.
+Acceptance: green suite; Status table updated. One commit per step.
+```
+
+## Phase 30 — Community feature candidates (gated by 29.2) (2026-11-29)
+
+```text
+Source: stypr/clubhouse-py (PRD §1 source C). These names exist there and are NOT in electron/webApiRoutes.json
+today (diff made 2026-11-29). Register each as evidence `community`, correct mutation flag, Experimental only, with a
+sandbox case and a contract test that pins the body keys clubhouse-py sends. Never add anything from the PRD
+"Won't do" table (unfollow, followers/following lists, talk/*, mobile host). UI only behind Experimental, with the
+existing "Experimental" badge and first-use confirmation. One commit per task.
+Acceptance for each task: route + contract test + sandbox case; BDD only if a matching scenario already exists in
+features/ (otherwise unit tests + an owner question); tsc, lint, npm test, build green; PRD catalog row added with
+Today 🧪 and Evidence C.
+```
+
+### Task 30.1 — Topics for the composer (DX-1)
+
+```text
+Route: get_all_topics (mutation:false). The composer topic picker appears only when the route is callable and
+returns a non-empty list; selected ids go into create_channel.topic_ids (already an observed key). Cache the list in
+localStorage for 24 h.
+```
+
+### Task 30.2 — Safety: block / unblock / report
+
+```text
+Routes: block, unblock (body user_id), report_incident (keep only the keys clubhouse-py sends). UI: profile drawer ⋯
+menu → Block / Unblock (confirm), Report (reason text, confirm). Use blocked_ids from /me for the current state.
+```
+
+### Task 30.3 — Events: edit, delete, my events (HAL-8 extension)
+
+```text
+Routes: get_event, edit_event, delete_event, get_events_for_user, get_events_to_start. Edit/delete only for events
+the user hosts, with confirmation, in Activity › Events. If an event-create name is not in clubhouse-py, do not
+invent one.
+```
+
+### Task 30.4 — Profile editing
+
+```text
+Routes: update_bio, update_name, update_username, update_twitter_username, update_instagram_username (no photo
+upload — multipart, no evidence). Own profile → Edit (inline fields, save per field, confirm on username change).
+The bundle's talk/update_name and talk/update_username are Talk-only; do not reuse them here.
+```
+
+## Phase 31 — Mobile API transport, the Clubdeck path — WON'T (closed 2026-11-29)
+
+```text
+OUTCOME (measured 2026-11-29, do not retry): clubhouseapi.com is alive but mobile sign-in is reCAPTCHA-gated.
+start_phone_number_auth returns success:true with a `send_rc_token` field, and NO SMS / voice call / resend is ever
+delivered without a valid reCAPTCHA token (rc_token). The 2021 build (3389) is rejected as mandatory-update; the
+current Android build (1026421 / 23.08.31) is accepted by check_for_update but that does not help: the code is still
+withheld. The official app mints rc_token with Google's invisible reCAPTCHA bound to its own app signature; a
+third-party client cannot obtain a legitimate token, and generating/solving/faking it is forbidden (Hard rules).
+=> Phase 31 is closed as Won't. The tasks below are kept only as a record. Do NOT implement them. Moderation, events,
+profile editing and block/report stay "Available in the Clubhouse app"; they only return if Clubhouse ships a web API.
+
+--- original plan (not to be built) ---
+Why: the web client cannot moderate, edit/delete events, edit the profile, or block/report (PRD §4.10). Clubdeck did
+these through the mobile API (https://www.clubhouseapi.com/api). The owner accepted the risks (account action, phone
+app signed out — "one active device", client-impersonation headers). PRD §4.10 MOB-1…MOB-3.
+
+Hard limits for every 31.x task (from .cursor/rules/clubbox.mdc):
+- Web session stays the default and keeps rooms, Agora audio, chat, hallway, studio. Mobile is used ONLY for actions
+  the web cannot do, ONLY when the owner clicks, ONLY when Settings → Advanced "Mobile API (experimental)" is on.
+- Never generate, solve, replay or fake reCAPTCHA (rc_token) or device attestation (SafetyNet / Play Integrity /
+  App Attest). Send them as null exactly like clubhouse-py. If the server requires them → STOP, report, Phase = Won't.
+- The phone number is typed by the owner into the app's own field and sent once; never stored, logged or committed.
+  The SMS code likewise. The auth token is stored only with Electron safeStorage (encrypted) in userData; never logged
+  (log length + "Token" prefix presence only), never sent to the renderer.
+- No background polling on the mobile host and no calls at startup — the first call happens on a user action.
+- Reference for names, headers and bodies: stypr/clubhouse-py clubhouse/clubhouse.py (PRD source C). Do not invent
+  endpoints or keys that are not there.
+```
+
+### Task 31.1 — Feasibility spike (branch spike/mobile-api), then STOP
+
+```text
+Goal: answer one question with one read-only call — does the 2026 mobile API still let this app sign in without
+reCAPTCHA/attestation, and answer an authenticated request?
+
+1. electron/mobileApi.cjs (main process only; the renderer never sees the token):
+   - Base URL https://www.clubhouseapi.com/api. Headers as clubhouse-py HEADERS: CH-Languages, CH-Locale,
+     CH-AppBuild, CH-AppVersion, User-Agent, CH-DeviceId, CH-UserID, Authorization "Token <t>", Content-Type
+     application/json, Accept application/json. Put build/version/UA in ONE constants block at the top.
+     MEASURED 2026-11-29 (unauthenticated GET check_for_update, Android headers):
+       - API alive (HTTP 200 via Cloudflare). Unauthenticated calls answer 401 {"detail":"Authentication credentials
+         were not provided."} — same shape as the web API.
+       - clubhouse-py's build 3389 / 1.0.1 → has_update:true, is_mandatory:TRUE (rejected). The server named
+         app_version "23.08.31 (1026421)".
+       - build 1026421 / version 23.08.31 / UA "clubhouse/android/1026421" → is_mandatory:FALSE (accepted); latest
+         app_build reported: 1039007 (version string not returned).
+     Use CH-AppBuild 1026421, CH-AppVersion 23.08.31, User-Agent "clubhouse/android/1026421". On startup of the mobile
+     section (user click), call check_for_update; if is_mandatory becomes true, show "Mobile API needs a newer app
+     version" and disable the mobile transport (no automatic version bumping).
+   - CH-DeviceId: random UUID (upper case) created once and persisted in userData/mobile-device.json.
+   - TR phone numbers (owner report 2026-11-29: no SMS otherwise): normalize BEFORE sending, same rule as
+     electron/phoneAuthFix.cjs — accept 5xxxxxxxxx, 05xxxxxxxxx, 905…, +905…, +9005… and send "+90" + 10 digits.
+     Export a pure normalizeTrPhone() from phoneAuthFix.cjs and reuse it (unit tests for all five input forms).
+     Also offer "Resend SMS" (resend_phone_number_auth) and "Call me" (call_phone_number_auth) buttons.
+   - Functions: startPhoneAuth(phone), resendPhoneAuth(phone), completePhoneAuth(phone, code) with body
+     { device_token:null, rc_token:null, safety_net_nonce:null, safety_net_response:null, phone_number,
+     verification_code }, checkForUpdate() (GET check_for_update?is_testflight=0 — read-only, tells us if the build is
+     too old), getProfile(userId) (read-only), logout().
+   - Token + user_id from complete_phone_number_auth → safeStorage.encryptString → userData/mobile-auth.bin.
+   - Every response logged to the existing api-log with kind 'mobile', endpoint name, status, top-level key names
+     (no values), and for errors the server's error_message text (it carries no secrets) — run it through
+     electron/redact.cjs anyway.
+2. IPC (validated in electron/ipcGuard.cjs; args type/length-checked): mobile:status, mobile:start-auth,
+   mobile:resend, mobile:complete-auth, mobile:check-update, mobile:get-profile-self, mobile:logout. Returns only
+   { ok, status, errorMessage?, keys? } — never the token.
+3. UI: Settings → Advanced → "Mobile API (experimental)" toggle (off by default). When on: a short warning (en + tr):
+   "Unofficial. Signing in here may sign your phone out of Clubhouse and may break Clubhouse rules. Use a spare
+   account first." / "Resmi değil. Burada giriş yapmak telefonundaki Clubhouse oturumunu kapatabilir ve Clubhouse
+   kurallarına aykırı olabilir. Önce yedek bir hesapla dene." Then: phone field, "Send code", code field, "Sign in",
+   "Check app version", "Test: read my profile", "Sign out", and a status line (signed in / not, last status + error).
+4. No sandbox/BDD changes needed for the spike beyond a unit test for header building and body shapes
+   (electron/mobileApi.test.cjs, fetch stubbed). Do not add it to the release build yet: exclude
+   electron/mobileApi.cjs from package.json build.files on this branch.
+5. STOP. Write under "Last autonomous run": "31.1 ready on spike/mobile-api — owner: sign in and press the three test
+   buttons, then paste the redacted API Health report". Then switch back to main and continue the Next run list.
+Owner result → decision:
+   - completePhoneAuth OK + getProfile 200 → "31.1 OK": continue 31.2.
+   - check_for_update says an update is required, or 4xx "please update" → the owner looks up the current Android
+     app version string in the Play Store and gives it to the agent; the agent updates the constants once and the
+     owner retries. Second failure → Won't.
+   - error mentions captcha / attestation / integrity / device verification → Phase 31 = Won't. Record it in PRD §4.10
+     (MOB-1 Today "Won't — needs reCAPTCHA/attestation") and in this file. Delete nothing on main.
+Acceptance: unit tests green on the branch; the owner can run the flow; commit on the branch only.
+```
+
+### Task 31.2 — Mobile transport inside the app (after "31.1 OK")
+
+```text
+1. electron/mobileApiRoutes.json: own route list with evidence 'mobile' for the routes Phase 31 uses (from
+   clubhouse-py only): invite_speaker, uninvite_speaker, mute_speaker, make_moderator, block_from_channel,
+   end_channel, change_handraise_settings, accept_speaker_invite, reject_speaker_invite, block, unblock,
+   report_incident, get_event, edit_event, delete_event, get_events_for_user, update_bio, update_name,
+   update_username, update_twitter_username, update_instagram_username, get_all_topics, get_followers,
+   get_following, get_online_friends, get_notifications. Correct mutation flags; body keys pinned by contract tests
+   (tests/mobileContract.test.ts) to clubhouse-py's bodies.
+2. src/api/capabilities.ts: canCall(endpoint) resolves in this order — web route (observed/bundle) → mobile route
+   (only when signed in to mobile and the toggle is on) → community web route (Experimental) → unsupported.
+   Never send the same action to both transports. Same circuit breaker / 429 backoff / API Health for 'mobile'.
+3. src/api/client.ts: a MobileTransport that calls the new IPC 'mobile:call' (route name + body; main validates the
+   name against mobileApiRoutes.json and the body keys against the pinned list).
+4. Sandbox: mobile routes answer from sandboxTransport like the community ones (sandbox must keep working).
+5. Merge policy: when 31.2 is green, open a PR from spike/mobile-api to main; the owner merges (the agent never
+   merges). Include electron/mobileApi.cjs in build.files in this PR.
+Acceptance: tsc, lint, npm test, build green; with the toggle off, behaviour is identical to main (BDD unchanged).
+```
+
+### Task 31.3 — Moderation through mobile (MOB-2)
+
+```text
+1. Room details › Moderation and the stage context menus call the mobile routes when available: invite to stage,
+   move to audience (uninvite_speaker), mute speaker, mute everyone (mute_speaker × N, 300 ms apart), make moderator,
+   remove/block from room, hand-raise setting, end room (confirm). Body key `channel` = the room's channel string
+   from the web join; user_id from the PubNub/web user list.
+2. Unknown to verify on the first live use (log only, do not work around): does the mobile API accept a moderation
+   call for a room this user joined through the web session? If it answers 4xx "not in channel" (or similar), STOP
+   and write the exact status + error_message under Questions for the owner — do NOT add a mobile join_channel
+   (that would put a second session of the same user in the room) without the owner's answer.
+3. Feedback: each action ends in a toast (success / the server's error_message) and the PubNub stage update; no
+   silent no-ops (PRD §6 Reliability).
+4. BDD: features/room_moderation.feature scenarios run against the sandbox with the mobile transport selected
+   (features/support may gain a "mobile signed in" world flag); do not edit the .feature files.
+Acceptance: owner moderates a real room once (own room, phone as second account) — note the result per action in
+docs/history/live-check-<date>.md; green suite. One commit per action group.
+```
+
+### Task 31.4 — Social extras through mobile (MOB-3)
+
+```text
+Re-use the UI specs of Phase 30 (30.1 topics, 30.2 block/unblock/report, 30.3 events edit/delete, 30.4 profile
+edit), but bound to the mobile routes from 31.2 instead of community web routes. Followers/following lists
+(get_followers, get_following) only for the signed-in user's own profile and only on click (no bulk crawling of
+other users — PRD "Won't do" about scraping still applies). Same acceptance as Phase 30, evidence 'mobile'.
 ```

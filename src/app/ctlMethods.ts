@@ -84,6 +84,7 @@ export type ClubboxAppCtlMethods = {
   sendPrivateMessage: typeof profileCtl.sendPrivateMessage;
   findKnownUser: typeof profileCtl.findKnownUser;
   handleBeforeUnload: typeof roomCtl.handleBeforeUnload;
+  handleLifecycleEvent: typeof roomCtl.handleLifecycleEvent;
   startRoomPresence: typeof roomCtl.startRoomPresence;
   stopChatPolling: typeof roomCtl.stopChatPolling;
   syncChatPolling: typeof roomCtl.syncChatPolling;
@@ -124,6 +125,8 @@ export type ClubboxAppCtlMethods = {
   allowAction: typeof roomCtl.allowAction;
   joinRoom: typeof roomCtl.joinRoom;
   connectRoomAudio: typeof roomCtl.connectRoomAudio;
+  rejoinAgoraAfterDrop: typeof roomCtl.rejoinAgoraAfterDrop;
+  renewAgoraToken: typeof roomCtl.renewAgoraToken;
   releaseRoomLocally: typeof roomCtl.releaseRoomLocally;
   leaveRoom: typeof roomCtl.leaveRoom;
   afterRoomExit: typeof roomCtl.afterRoomExit;
@@ -151,6 +154,9 @@ export type ClubboxAppCtlMethods = {
   openSettingsModal: typeof settingsCtl.openSettingsModal;
   renderSettingsView: typeof settingsCtl.renderSettingsView;
   refreshConnectionStatus: typeof settingsCtl.refreshConnectionStatus;
+  refreshApiLogStats: typeof settingsCtl.refreshApiLogStats;
+  syncExtrasStatsPoll: typeof settingsCtl.syncExtrasStatsPoll;
+  toggleAgoraDebug: typeof settingsCtl.toggleAgoraDebug;
   closeSettingsModal: typeof settingsCtl.closeSettingsModal;
   openCreateModal: typeof settingsCtl.openCreateModal;
   closeCreateModal: typeof settingsCtl.closeCreateModal;

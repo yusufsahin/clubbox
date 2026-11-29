@@ -4,12 +4,12 @@
   "description": "Unofficial desktop studio for Clubhouse",
   "author": "Clubbox",
   "private": true,
-  "version": "2.4.10",
+  "version": "2.4.11",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && node scripts/check-clip-worklet.mjs",
+    "build": "tsc && vite build && node scripts/check-clip-worklet.mjs && node scripts/copy-denoiser-wasm.mjs",
     "preview": "vite preview",
     "desktop": "npm run build && node scripts/run-electron.mjs .",
     "desktop:preview": "node scripts/run-electron.mjs .",
@@ -19,7 +19,7 @@
     "api:sync-methods": "node scripts/sync-web-client-methods.mjs",
     "api:triage": "node scripts/api-triage.mjs",
     "api:discover": "node scripts/api-discover.mjs",
-    "test:unit": "node --test electron/redact.test.cjs electron/apiRecorderFailure.test.cjs electron/ipcGuard.test.cjs electron/bundleScan.test.cjs electron/bundleCrawler.test.cjs electron/pubnubClient.test.cjs electron/apiLog.test.cjs electron/apiTriage.test.cjs electron/webSessionSignals.test.cjs electron/phoneAuthFix.test.cjs && node --import tsx --test tests/*.test.ts tests/live-failures/*.test.ts",
+    "test:unit": "node --test electron/redact.test.cjs electron/apiRecorderFailure.test.cjs electron/ipcGuard.test.cjs electron/csp.test.cjs electron/bundleScan.test.cjs electron/bundleCrawler.test.cjs electron/pubnubClient.test.cjs electron/apiLog.test.cjs electron/apiTriage.test.cjs electron/liveCheck.test.cjs electron/webSessionSignals.test.cjs electron/phoneAuthFix.test.cjs electron/windowPrefs.test.cjs && node --import tsx --test tests/*.test.ts tests/live-failures/*.test.ts",
     "test:bdd": "node --import tsx ./node_modules/@cucumber/cucumber/bin/cucumber.js --tags \"not @pending\"",
     "test:trace": "node scripts/trace.mjs",
     "test:e2e": "npm run build && playwright test --grep-invert win-unpacked",
@@ -100,6 +100,7 @@
     "vite": "^8.3.0"
   },
   "dependencies": {
+    "agora-extension-ai-denoiser": "^2.0.2",
     "agora-rtc-sdk-ng": "^4.24.8"
   }
 }

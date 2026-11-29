@@ -8,17 +8,26 @@ const {
   Notification,
   nativeTheme,
   systemPreferences,
+  powerMonitor,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
-const { isAllowedEndpoint, isPlainPayload, pickHeaders } = require('./ipcGuard.cjs');
-const { appendApiLog } = require('./apiLog.cjs');
+const {
+  isAllowedEndpoint,
+  isPlainPayload,
+  pickHeaders,
+  isAllowedShellChannel,
+  sanitizeNotificationPayload,
+  sanitizeApiLogAppend,
+} = require('./ipcGuard.cjs');
+const { appendApiLog, apiLogDir, summarizeApiLog } = require('./apiLog.cjs');
 const { runStartupTriage } = require('./apiTriage.cjs');
 const { createBundleCrawler } = require('./bundleCrawler.cjs');
 const { createPubNubClient } = require('./pubnubClient.cjs');
 const { cookieLooksLikeSession, pathLooksSignedIn, urlLooksSignedIn } = require('./webSessionSignals.cjs');
+const { mainWindowPrefs, signInWindowPrefs, signInPopupPrefs } = require('./windowPrefs.cjs');
 
 const REQUEST_TIMEOUT_MS = 20000;
 const DEV_SERVER_ORIGIN = 'http://localhost:5173';
@@ -195,11 +204,7 @@ function createWindow() {
     autoHideMenuBar: true,
     center: true,
     show: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-    },
+    webPreferences: mainWindowPrefs(path.join(__dirname, 'preload.cjs')),
   });
 
   const allowMediaFor = (webContents) => {
@@ -284,9 +289,62 @@ function createWindow() {
   mainWindow.show();
   mainWindow.focus();
 
+  // Await renderer Agora leave (2 s cap) so quit/close does not leave ghost speakers (24.6).
+  mainWindow.on('close', (event) => {
+    if (lifecycleAllowClose || lifecycleBusy) return;
+    event.preventDefault();
+    void runLifecycleLeave('close').then(() => {
+      lifecycleAllowClose = true;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    });
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+}
+
+const LIFECYCLE_LEAVE_CAP_MS = 2000;
+let lifecycleAllowClose = false;
+let lifecycleBusy = false;
+let lifecycleQuitting = false;
+
+function askRendererLifecycle(action) {
+  return new Promise((resolve) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      resolve({ ok: false, reason: 'no-window' });
+      return;
+    }
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ipcMain.removeListener('clubbox:lifecycle-done', onDone);
+      resolve(result);
+    };
+    const onDone = (event, payload) => {
+      if (!isTrustedSender(event)) return;
+      finish(payload && typeof payload === 'object' ? payload : { ok: true });
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), LIFECYCLE_LEAVE_CAP_MS);
+    ipcMain.on('clubbox:lifecycle-done', onDone);
+    try {
+      mainWindow.webContents.send('clubbox:lifecycle', { action });
+    } catch {
+      finish({ ok: false, reason: 'send-failed' });
+    }
+  });
+}
+
+async function runLifecycleLeave(action) {
+  if (lifecycleBusy) return { ok: false, reason: 'busy' };
+  lifecycleBusy = true;
+  try {
+    return await askRendererLifecycle(action);
+  } finally {
+    lifecycleBusy = false;
+  }
 }
 
 const SHORTCUT_ACTIONS = ['mute', 'clip', 'pad1', 'pad2', 'pad3', 'pad4', 'pad5', 'pad6', 'pad7', 'pad8', 'pad9'];
@@ -435,8 +493,7 @@ ipcMain.handle('clubbox:set-native-theme', (event, source) => {
 ipcMain.handle('clubbox:desktop-notification', (event, payload) => {
   if (!isTrustedSender(event)) return { ok: false };
   if (!Notification.isSupported()) return { ok: false };
-  const title = payload && typeof payload.title === 'string' ? payload.title : 'Clubbox';
-  const body = payload && typeof payload.body === 'string' ? payload.body : '';
+  const { title, body } = sanitizeNotificationPayload(payload);
   const note = new Notification({ title, body });
   note.on('click', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
@@ -454,22 +511,47 @@ ipcMain.handle('clubbox:close-signin', (event) => {
 ipcMain.handle('clubbox:api-log-append', (event, record) => {
   if (!isTrustedSender(event)) return { ok: false };
   try {
+    const safe = sanitizeApiLogAppend(record);
     appendApiLog(app.getPath('userData'), {
-      endpoint: String(record?.endpoint || ''),
-      body: record?.bodyKeys
-        ? Object.fromEntries((record.bodyKeys || []).map((key) => [key, 'redacted']))
-        : {},
-      status: Number(record?.status) || 0,
-      ok: record?.ok !== false,
-      responseBody: typeof record?.error === 'string' ? JSON.stringify({ error_message: record.error }) : '{}',
-      appVersion: String(record?.appVersion || CH_WEB_APP_VERSION),
-      kind: String(record?.kind || 'web_api'),
-      timestamp: record?.timestamp,
+      endpoint: safe.endpoint,
+      body: Object.fromEntries(safe.bodyKeys.map((key) => [key, 'redacted'])),
+      status: safe.status,
+      ok: safe.ok,
+      responseBody: safe.error ? JSON.stringify({ error_message: safe.error }) : '{}',
+      appVersion: safe.appVersion || CH_WEB_APP_VERSION,
+      kind: safe.kind,
+      timestamp: safe.timestamp,
     });
     return { ok: true };
   } catch (err) {
     console.warn('[Clubbox] api-log-append failed:', err);
     return { ok: false };
+  }
+});
+
+ipcMain.handle('clubbox:api-log-stats', (event) => {
+  if (!isTrustedSender(event)) return { ok: false, days: 0, bytes: 0 };
+  if (!isAllowedShellChannel('clubbox:api-log-stats')) return { ok: false, days: 0, bytes: 0 };
+  try {
+    const summary = summarizeApiLog(app.getPath('userData'));
+    return { ok: true, days: summary.days, bytes: summary.bytes };
+  } catch (err) {
+    console.warn('[Clubbox] api-log-stats failed:', err);
+    return { ok: false, days: 0, bytes: 0 };
+  }
+});
+
+ipcMain.handle('clubbox:open-api-log-folder', async (event) => {
+  if (!isTrustedSender(event)) return { ok: false, reason: 'unauthorized' };
+  if (!isAllowedShellChannel('clubbox:open-api-log-folder')) return { ok: false, reason: 'denied' };
+  try {
+    const dir = apiLogDir(app.getPath('userData'));
+    fs.mkdirSync(dir, { recursive: true });
+    const result = await shell.openPath(dir);
+    return { ok: !result, reason: result || undefined };
+  } catch (err) {
+    console.warn('[Clubbox] open-api-log-folder failed:', err);
+    return { ok: false, reason: 'failed' };
   }
 });
 
@@ -650,6 +732,7 @@ async function showEmbeddedSignIn() {
   // Independent BrowserWindow (no parent) — same shape as the API recorder.
   // A parented/narrow window hit WidgetHost errors and never reached complete_phone.
   // Concurrent showEmbeddedSignIn calls must not create a second window (render races).
+  const signInPreload = path.join(__dirname, 'signinPreload.cjs');
   signInWindow = new BrowserWindow({
     show: true,
     width: 1100,
@@ -657,14 +740,7 @@ async function showEmbeddedSignIn() {
     modal: false,
     title: 'Clubhouse',
     autoHideMenuBar: true,
-    webPreferences: {
-      session: session.defaultSession,
-      preload: path.join(__dirname, 'signinPreload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: false,
-      backgroundThrottling: false,
-    },
+    webPreferences: signInWindowPrefs(signInPreload, session.defaultSession),
   });
   signInWindow.webContents.setUserAgent(PAGE_UA);
   signInWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -674,13 +750,7 @@ async function showEmbeddedSignIn() {
         overrideBrowserWindowOptions: {
           parent: undefined,
           autoHideMenuBar: true,
-          webPreferences: {
-            session: session.defaultSession,
-            preload: path.join(__dirname, 'signinPreload.cjs'),
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: false,
-          },
+          webPreferences: signInPopupPrefs(signInPreload, session.defaultSession),
         },
       };
     }
@@ -692,6 +762,10 @@ async function showEmbeddedSignIn() {
     } catch {
       // ignore
     }
+    // Same navigate guard as the parent sign-in window (27.1).
+    child.webContents.on('will-navigate', (event, url) => {
+      if (!isSignInAllowedHttps(url)) event.preventDefault();
+    });
   });
   signInWindow.webContents.on('will-navigate', (event, url) => {
     if (!isSignInAllowedHttps(url)) event.preventDefault();
@@ -809,12 +883,17 @@ function ensurePubNubClient() {
     },
     onStatus: (status) => {
       if (status?.reconnecting || status?.connected === false) {
+        // Shapes only — never log the subscribe URL (contains sub key + auth token).
+        const httpStatus = typeof status?.httpStatus === 'number' ? status.httpStatus : 0;
+        const reason = typeof status?.reason === 'string' && status.reason
+          ? status.reason
+          : (status?.reconnecting ? 'reconnecting' : 'disconnected');
         logRealtimeShape({
           endpoint: 'pubnub_status',
           path: 'pubnub_status',
           ok: !!status?.connected,
-          status: status?.connected ? 200 : 0,
-          error: status?.reconnecting ? 'reconnecting' : 'disconnected',
+          status: status?.connected ? 200 : (httpStatus || 0),
+          error: reason,
           kind: 'realtime',
         });
       }
@@ -1549,6 +1628,12 @@ ipcMain.handle('clubbox:pubnub-resubscribe', async (event) => {
   return { ok: true };
 });
 
+ipcMain.handle('clubbox:pubnub-set-paused', async (event, paused) => {
+  if (!isTrustedSender(event)) return { ok: false, reason: 'unauthorized' };
+  ensurePubNubClient().setBackgroundPaused(!!paused);
+  return { ok: true };
+});
+
 ipcMain.handle('clubbox:pubnub-unsubscribe', async (event) => {
   if (!isTrustedSender(event)) return { ok: false };
   ensurePubNubClient().stop();
@@ -1616,6 +1701,18 @@ if (!hasSingleInstanceLock) {
   });
 }
 
+app.on('before-quit', (event) => {
+  if (lifecycleQuitting || lifecycleBusy) return;
+  // Window-close path already awaited leave; nothing left to flush.
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  event.preventDefault();
+  void runLifecycleLeave('quit').then(() => {
+    lifecycleQuitting = true;
+    lifecycleAllowClose = true;
+    app.quit();
+  });
+});
+
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
 });
@@ -1631,6 +1728,24 @@ app.whenReady().then(() => {
   startRecorderIfAllowed(process.argv);
   // Returning signed-in users never reopen /signin — still need PubNub/Agora keys in userData.
   scheduleBundleCrawl();
+
+  // Suspend: drop Agora only. Resume: renderer rejoins with a fresh token (24.6).
+  powerMonitor.on('suspend', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      mainWindow.webContents.send('clubbox:lifecycle', { action: 'suspend' });
+    } catch {
+      // ignore
+    }
+  });
+  powerMonitor.on('resume', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      mainWindow.webContents.send('clubbox:lifecycle', { action: 'resume' });
+    } catch {
+      // ignore
+    }
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

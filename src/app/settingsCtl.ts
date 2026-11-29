@@ -5,6 +5,7 @@ import { electronAPI } from './electronApi.ts';
 import { mergeProfile, profileCountsMissing, readProfile } from '../api/relationship.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { agoraVoice } from '../audio/agoraVoice.ts';
+import { setAgoraDebugEnabled } from '../audio/agoraErrors.ts';
 import { setLanguage, t } from '../i18n/index.ts';
 import { html, markup } from '../ui/html.ts';
 import { settingsView } from '../ui/views/settings.ts';
@@ -442,6 +443,8 @@ export function closeCreateModal(this: ClubboxApp) {
 
 export function renderSettingsView(this: ClubboxApp) {
   void this.refreshConnectionStatus();
+  void this.refreshApiLogStats();
+  this.syncExtrasStatsPoll();
   return settingsView(
     clubhouseClient.getConfig(),
     this.shortcuts,
@@ -460,18 +463,63 @@ export function renderSettingsView(this: ClubboxApp) {
     audioEngine.soundEffects,
     this.editingSoundId,
     this.connectionStatus,
+    this.apiLogStats,
+    this.audioPrefs.aiNoiseSuppression === true,
   );
+}
+
+export async function refreshApiLogStats(this: ClubboxApp): Promise<void> {
+  const api = electronAPI();
+  if (!api?.apiLogStats) {
+    this.apiLogStats = null;
+    return;
+  }
+  try {
+    const result = await api.apiLogStats();
+    const next = result?.ok
+      ? { days: Number(result.days) || 0, bytes: Number(result.bytes) || 0 }
+      : { days: 0, bytes: 0 };
+    const prev = this.apiLogStats;
+    if (prev && prev.days === next.days && prev.bytes === next.bytes) return;
+    this.apiLogStats = next;
+    if (this.currentTab === 'settings') this.render();
+  } catch {
+    this.apiLogStats = null;
+  }
+}
+
+function agoraStatusDetail(): string {
+  const result = agoraVoice.getLastJoinResult();
+  if (agoraVoice.getIsJoined() || result?.ok) return t('connectionStatusAgoraJoined');
+  if (result && result.kind !== 'joined') return `${result.kind} · ${result.code}`;
+  return t('connectionStatusBad');
 }
 
 export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
   const api = electronAPI();
   const agoraJoined = agoraVoice.getIsJoined();
+  const agoraDetail = agoraStatusDetail();
+  if (agoraJoined) agoraVoice.sampleSendStats();
+  const extrasSending = agoraVoice.extrasSendingRecently();
+  const rtc = agoraJoined ? agoraVoice.getRtcSnapshot() : null;
+  this.rtcSnapshot = rtc;
+  this.agoraNetworkQuality = agoraVoice.getNetworkQuality();
+  const rtcFields = rtc ? {
+    rtcRtt: rtc.rtt,
+    rtcSendBitrate: rtc.sendBitrate,
+    rtcRecvBitrate: rtc.recvBitrate,
+    rtcDuration: rtc.duration,
+    rtcRemotes: rtc.remotes,
+  } : {};
   if (!api?.connectionStatus) {
     this.connectionStatus = {
       webSession: !!clubhouseClient.getConfig().webSession,
       realtimeKeys: false,
       pubnubConnected: this.pubnubSource.isConnected(),
       agoraJoined,
+      agoraDetail,
+      extrasSending,
+      ...rtcFields,
     };
     return;
   }
@@ -482,6 +530,9 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       realtimeKeys: !!status.realtimeKeys,
       pubnubConnected: !!status.pubnubConnected || this.pubnubSource.isConnected(),
       agoraJoined,
+      agoraDetail,
+      extrasSending,
+      ...rtcFields,
     };
     const prev = this.connectionStatus;
     if (
@@ -490,6 +541,8 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       && prev.realtimeKeys === next.realtimeKeys
       && prev.pubnubConnected === next.pubnubConnected
       && prev.agoraJoined === next.agoraJoined
+      && prev.agoraDetail === next.agoraDetail
+      && prev.extrasSending === next.extrasSending
     ) {
       return;
     }
@@ -501,8 +554,37 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       realtimeKeys: false,
       pubnubConnected: this.pubnubSource.isConnected(),
       agoraJoined,
+      agoraDetail,
+      extrasSending,
+      ...rtcFields,
     };
   }
+}
+
+/** 1 s poll for extras send stats while Settings › Advanced is open and the window is visible. */
+export function syncExtrasStatsPoll(this: ClubboxApp): void {
+  const want = this.currentTab === 'settings'
+    && typeof document !== 'undefined'
+    && document.visibilityState === 'visible';
+  if (!want) {
+    if (this.extrasStatsPoll) {
+      clearInterval(this.extrasStatsPoll);
+      this.extrasStatsPoll = null;
+    }
+    return;
+  }
+  if (this.extrasStatsPoll) return;
+  this.extrasStatsPoll = setInterval(() => {
+    if (this.currentTab !== 'settings' || document.visibilityState !== 'visible') {
+      this.syncExtrasStatsPoll();
+      return;
+    }
+    void this.refreshConnectionStatus();
+  }, 1000);
+}
+
+export function toggleAgoraDebug(this: ClubboxApp, on: boolean): void {
+  setAgoraDebugEnabled(on);
 }
 
 export function wireSettingsCtl(proto: ClubboxApp): void {
@@ -530,4 +612,7 @@ export function wireSettingsCtl(proto: ClubboxApp): void {
   proto.closeCreateModal = closeCreateModal;
   proto.renderSettingsView = renderSettingsView;
   proto.refreshConnectionStatus = refreshConnectionStatus;
+  proto.refreshApiLogStats = refreshApiLogStats;
+  proto.syncExtrasStatsPoll = syncExtrasStatsPoll;
+  proto.toggleAgoraDebug = toggleAgoraDebug;
 }

@@ -54,11 +54,16 @@ test('api:triage creates a live-failure test once, promotes community 2xx, and i
   });
   assert.equal(first.created.includes('join_channel-404'), true);
   assert.equal(first.promoted.includes('invite_speaker'), true);
+  assert.equal(first.unsupported?.includes('join_channel'), true);
   assert.ok(existsSync(join(liveDir, 'join_channel-404.test.ts')));
   assert.ok(readFileSync(join(root, 'docs/api/realtime.md'), 'utf8').includes('Seen live, not handled'));
   const routes = JSON.parse(readFileSync(join(root, 'electron/webApiRoutes.json'), 'utf8'));
   assert.equal(routes.invite_speaker.evidence, 'observed');
+  assert.equal(routes.join_channel.evidence, 'unsupported');
   assert.equal(outputHasLeak(readFileSync(join(liveDir, 'join_channel-404.test.ts'), 'utf8')), false);
+  assert.ok(first.liveCheck?.some((row) => row.id === 'L1' && row.result === 'FAIL'));
+  assert.ok(first.liveCheck?.some((row) => row.id === 'M1' && row.result === 'PASS'));
+  assert.match(readFileSync(join(root, 'reports/triage.md'), 'utf8'), /Live check triage/);
 
   const second = triage({
     root,

@@ -1,5 +1,7 @@
 /** Music & external audio setup (clubbox-app 2.2–2.4.1 wizard). */
 
+import { extrasCaptureModeFor, type ExtrasCaptureMode } from './agoraPublishPlan';
+
 export type AudioSetupKind = 'clubbox-mix' | 'mixer-as-mic';
 
 export type AudioDeviceOption = { id: string; label: string };
@@ -52,10 +54,14 @@ export function validateAudioSetup(draft: AudioSetupDraft): AudioSetupBlock | nu
   return null;
 }
 
-export function extrasCaptureMode(deviceId: string | null | undefined, systemId: string): 'agora-mic' | 'custom-dest' | 'none' {
-  if (!deviceId) return 'none';
-  if (deviceId === systemId) return 'custom-dest';
-  return 'agora-mic';
+/** Legacy wrapper — device-only decision (no pad fallback). Prefer extrasCaptureModeFor. */
+export function extrasCaptureMode(deviceId: string | null | undefined, systemId: string): ExtrasCaptureMode {
+  return extrasCaptureModeFor({
+    deviceId,
+    systemId,
+    padsLoaded: false,
+    isSpeaker: false,
+  });
 }
 
 export function planCableCheck(input: {

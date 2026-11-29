@@ -197,6 +197,16 @@ export class ClubboxApp {
       // Hub connect/fail toggles shouldPollChat — arm HTTP chat fallback when PubNub is down.
       this.syncChatPolling();
     },
+    onUiMessage: (message) => {
+      if (message === 'realtime-auth-refresh') {
+        const banner = document.getElementById('realtime-banner');
+        if (banner) {
+          banner.hidden = false;
+          banner.textContent = t('realtimeAuthRefresh');
+        }
+        this.showToast(t('realtimeAuthRefresh'), '🔄');
+      }
+    },
     onRoomEnded: () => {
       void this.releaseRoomLocally({ skipServer: true }).then(() => {
         this.afterRoomExit(true, false, true);
@@ -223,6 +233,19 @@ export class ClubboxApp {
     realtimeKeys: boolean;
     pubnubConnected: boolean;
     agoraJoined: boolean;
+    agoraDetail: string;
+    extrasSending: boolean;
+  } | null = null;
+  apiLogStats: { days: number; bytes: number } | null = null;
+  extrasStatsPoll: ReturnType<typeof setInterval> | null = null;
+  agoraReconnecting = false;
+  agoraNetworkQuality: { uplink: number; downlink: number } = { uplink: 0, downlink: 0 };
+  rtcSnapshot: {
+    rtt: number;
+    sendBitrate: number;
+    recvBitrate: number;
+    duration: number;
+    remotes: Array<{ uid: string; packetLoss: number; delay: number }>;
   } | null = null;
   hallwayPrefs: HallwayPrefs = readHallwayPrefs();
   feedNextCursor: string | null = null;
@@ -302,6 +325,7 @@ export class ClubboxApp {
         agoraVoice.appId = appId;
       });
     });
+    electronAPI()?.onLifecycle?.((payload) => this.handleLifecycleEvent(payload));
 
     const desktop = !!electronAPI()?.isElectron;
     const forceSandbox = electronAPI()?.forceSandbox === true;
@@ -346,18 +370,14 @@ export class ClubboxApp {
       this.handleRecordingStateChange(isRec, blobUrl);
     });
 
-    // Hook Agora remote speaker volume indicator
-    agoraVoice.onVolumeLevels((speakers) => {
-      speakers.forEach((s) => {
-        const card = document.querySelector(`[data-user-id="${s.uid}"]`);
-        if (card) {
-          if (s.level > 0.15) {
-            card.classList.add('speaking');
-          } else {
-            card.classList.remove('speaking');
-          }
-        }
-      });
+    // Speaking rings: per-track sample + hold (24.5); only toggle changed avatars (no full re-render).
+    agoraVoice.onSpeakingChanges((changes) => {
+      for (const { uid, speaking } of changes) {
+        const card = document.querySelector(`[data-user-id="${uid}"]`);
+        if (!card) continue;
+        if (speaking) card.classList.add('speaking');
+        else card.classList.remove('speaking');
+      }
     });
 
     // Mute badges: Agora uid = Clubhouse user_id (not PubNub). Same room-update path as PubNub stage events.
@@ -365,12 +385,47 @@ export class ClubboxApp {
       if (!this.currentChannel?.users) return;
       this.pubnubSource.applyAgoraMute(uid, muted);
     });
-    agoraVoice.onConnectionProblem((reason) => {
+    agoraVoice.onConnectionProblem((info) => {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       this.audioConnected = false;
-      console.warn('[Clubbox] Agora connection problem:', reason);
-      this.showToast(t('agoraDnsFailed'), '🔇');
+      console.warn('[Clubbox] Agora connection problem:', info.kind, info.code, info.reason);
+      if (info.kind === 'banned') {
+        void this.leaveRoom({ silent: true }).then(() => {
+          this.showToast(t('agoraBanned'), '🔇');
+        });
+      } else if (info.kind === 'device') {
+        this.showToast(t('micPermissionDenied'), '🔇');
+      } else if (info.kind === 'network-block') {
+        agoraVoice.enableCloudProxyIfNeeded(info.code);
+        // Rejoin is scheduled via onNeedRejoin; keep a short toast.
+        this.showToast(t('agoraConnectionLost'), '🔇');
+      } else {
+        this.showToast(t('agoraConnectionLost'), '🔇');
+      }
+      void this.refreshConnectionStatus();
       this.render();
+    });
+    agoraVoice.onReconnecting((reconnecting) => {
+      const banner = document.getElementById('realtime-banner');
+      if (banner) banner.hidden = !reconnecting;
+      this.agoraReconnecting = reconnecting;
+      if (this.currentTab === 'stage') this.renderCockpit();
+    });
+    agoraVoice.onNeedRejoin((info) => {
+      if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+      void this.rejoinAgoraAfterDrop(info.freshToken);
+    });
+    agoraVoice.onMicDeviceChanged((label) => {
+      this.showToast(t('microphoneChangedTo', { label }), '🎙️');
+    });
+    agoraVoice.onTokenWillExpire(() => {
+      if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+      void this.renewAgoraToken();
+    });
+    agoraVoice.onTokenDidExpire(() => {
+      if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+      // renewToken path failed or was too late — clean leave + join, keep role/mute.
+      void this.rejoinAgoraAfterDrop(true);
     });
 
     audioEngine.setSimulateMeterOnFailure(clubhouseClient.getConfig().useSandbox);
@@ -720,6 +775,7 @@ export class ClubboxApp {
         { id: 'robot', label: t('voiceEffectRobot') },
         { id: 'echo', label: t('voiceEffectEcho') },
       ],
+      voiceEffectsLocalOnly: !agoraVoice.getCustomTrackSends(),
       spatialAudio: this.audioPrefs.spatialAudioEnabled === true,
       canMuteAll: mod && flags.canMuteEveryone,
       canShare: !!safeUrl(this.currentChannel.url),
@@ -811,6 +867,7 @@ export class ClubboxApp {
           { id: 'robot', label: t('voiceEffectRobot') },
           { id: 'echo', label: t('voiceEffectEcho') },
         ],
+        voiceEffectsLocalOnly: !agoraVoice.getCustomTrackSends(),
         spatialAudio: this.audioPrefs.spatialAudioEnabled === true,
         canMuteAll: mod && flags.canMuteEveryone,
         canShare: !!safeUrl(this.currentChannel.url),
@@ -966,6 +1023,9 @@ export class ClubboxApp {
     audioEngine.setOutputDevice(this.audioSetupDraft.speakerId);
     this.audioPrefs.outputDeviceId = this.audioSetupDraft.speakerId;
     this.saveAudioPrefs();
+    if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
+      await agoraVoice.switchMicDevice(this.audioSetupDraft.micId);
+    }
     if (this.audioSetupDraft.kind === 'clubbox-mix') {
       await this.setExternalAudioDevice(this.audioSetupDraft.externalId);
     } else {
@@ -1418,6 +1478,9 @@ export class ClubboxApp {
       musicMuted: audioEngine.getExternalMuted(),
       soundpadVolume: audioEngine.getSoundpadVolume(),
       onStage: this.currentTab === 'stage' && !this.selfProfileOpen && !this.roomDetailsOpen,
+      networkQuality: this.currentChannel && agoraVoice.getIsJoined()
+        ? agoraVoice.getNetworkQuality()
+        : undefined,
     });
   }
 
@@ -1566,6 +1629,19 @@ export class ClubboxApp {
         );
         return;
       }
+      if (
+        target instanceof HTMLInputElement
+        && (target.id === 'cfg-ai-noise' || action === 'toggle-ai-noise')
+      ) {
+        this.audioPrefs.aiNoiseSuppression = target.checked === true;
+        agoraVoice.setAiNoiseSuppressionPreferred(this.audioPrefs.aiNoiseSuppression);
+        this.saveAudioPrefs();
+        this.showToast(
+          this.audioPrefs.aiNoiseSuppression ? t('aiNoiseSuppressionOn') : t('aiNoiseSuppressionOff'),
+          '🎙️',
+        );
+        return;
+      }
       if (action === 'toggle-monitor' && target instanceof HTMLInputElement) {
         this.audioPrefs.monitorEnabled = target.checked === true;
         audioEngine.setMonitorEnabled(this.audioPrefs.monitorEnabled);
@@ -1619,10 +1695,21 @@ export class ClubboxApp {
       }
       if (target.id === 'radio-sandbox' || target.id === 'radio-live') {
         void this.switchRuntimeMode(target.id === 'radio-sandbox');
+      } else if (target instanceof HTMLInputElement && target.id === 'cfg-agora-debug') {
+        this.toggleAgoraDebug(target.checked === true);
       } else if (target.id === 'cfg-input-device') {
         this.audioPrefs.inputDeviceId = target.value;
         this.saveAudioPrefs();
         audioEngine.setInputDeviceId(target.value);
+        // In-room: setDevice on the live Agora track — no unpublish/republish (24.4).
+        if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
+          void agoraVoice.switchMicDevice(target.value).then((ok) => {
+            if (!ok) return;
+            const select = target as HTMLSelectElement;
+            const label = select.selectedOptions[0]?.textContent || target.value;
+            this.showToast(t('microphoneChangedTo', { label }), '🎙️');
+          });
+        }
       } else if (target.id === 'cfg-output-device') {
         this.audioPrefs.outputDeviceId = target.value;
         this.saveAudioPrefs();
@@ -2155,6 +2242,7 @@ export class ClubboxApp {
         const applied = audioEngine.getBroadcastEffect();
         this.audioPrefs.voiceEffectApplied = applied;
         this.saveAudioPrefs();
+        void agoraVoice.syncVoiceEffectPublish();
         this.showToast(t('voiceEffectApply'), '🎙️');
         break;
       }
@@ -2209,6 +2297,7 @@ export class ClubboxApp {
         const id = el.dataset.fxId;
         if (!id) return;
         audioEngine.playSoundEffect(id);
+        void agoraVoice.onPadPlay();
         const fx = audioEngine.soundEffects.find((item) => item.id === id);
         if (fx) this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
         break;
@@ -2369,6 +2458,11 @@ export class ClubboxApp {
         clubhouseClient.resetUnsupportedRoutes();
         this.showToast(t('apiHealthResetUnsupported'), '✅');
         this.render();
+        break;
+      case 'open-api-log-folder':
+        void electronAPI()?.openApiLogFolder?.().then((result) => {
+          if (!result?.ok) this.showToast(t('somethingWrong'), '⚠️');
+        });
         break;
       case 'close-profile':
         this.closeProfileDrawer();

@@ -82,3 +82,15 @@ test('chat shows unread badge and sounds slider uses engine volume', () => {
   assert.match(html, /id="soundpad-vol-slider"[^>]*value="0\.4"/);
   assert.match(html, /data-action="play-sound" data-fx-id="applause"/);
 });
+
+test('narrow layout folds clip/record/chat into a more menu', () => {
+  const closed = String(cockpitBar(base));
+  assert.match(closed, /room-bar-foldable/);
+  assert.match(closed, /data-action="toggle-room-bar-more"/);
+  assert.doesNotMatch(closed, /data-room-bar-overflow/);
+  const open = String(cockpitBar({ ...base, overflowOpen: true, latestChat: 'hi' }));
+  assert.match(open, /data-room-bar-overflow/);
+  assert.match(open, /data-action="save-clip"/);
+  assert.match(open, /data-action="toggle-record"/);
+  assert.match(open, /data-action="toggle-chat"/);
+});

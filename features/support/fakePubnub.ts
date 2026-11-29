@@ -83,6 +83,20 @@ export class FakePubNub implements RealtimeHub {
     this.emitStatus();
   }
 
+  /** 26.2: emit a single auth failure (no tight retry loop). */
+  simulateAuthFailureOnce(): void {
+    this.disconnected = true;
+    this.connected = false;
+    this.reconnecting = false;
+    const status: RealtimeHubStatus = {
+      connected: false,
+      reconnecting: false,
+      reason: 'auth',
+      httpStatus: 403,
+    };
+    this.statusHandlers.forEach((handler) => handler(status));
+  }
+
   private emitStatus(): void {
     const status = this.getStatus();
     this.statusHandlers.forEach((handler) => handler(status));

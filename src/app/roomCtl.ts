@@ -8,6 +8,7 @@ import { readUserCapabilities, roomControlFlags } from '../api/roomControls.ts';
 import { roomSync } from '../api/roomSync.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { agoraVoice } from '../audio/agoraVoice.ts';
+import { AGORA_LEAVE_QUIT_CAP_MS, raceWithTimeout } from '../audio/agoraLifecycle.ts';
 import type { CHChannelDetail, CHChatMessage } from '../api/types.ts';
 import { t } from '../i18n/index.ts';
 import { closePingPanel, mountPingPanel, refreshPingPanel } from '../ui/components/pingPanel.ts';
@@ -31,20 +32,41 @@ function reportMicFailure(app: ClubboxApp): void {
 
 
 export function handleBeforeUnload(this: ClubboxApp) : void {
-    const channel = this.currentChannel;
-    this.roomSession = finishLeave(this.roomSession);
-    this.joinInFlight = false;
-    this.stopRoomPresence();
-    audioEngine.stopRecording();
-    audioEngine.armClip(false);
-    audioEngine.stopMicrophone();
-    audioEngine.releaseExternal();
-    void agoraVoice.leave();
-    if (!channel || !clubhouseClient.supports('leave_channel')) return;
-    void clubhouseClient.leaveChannel(this.channelApiId(channel)).catch(() => {
-      // Page is going away; the leave request is best-effort.
-    });
+    void this.handleLifecycleEvent({ action: 'quit' });
   }
+
+/**
+ * 24.6 lifecycle: quit/close → leave room (Agora + leave_channel, 2 s cap in main);
+ * suspend → Agora leave only; resume → fresh-token rejoin if still in a room.
+ */
+export async function handleLifecycleEvent(
+  this: ClubboxApp,
+  payload: { action?: string },
+): Promise<boolean> {
+  const action = String(payload?.action || '');
+  if (action === 'suspend') {
+    if (agoraVoice.getIsJoined()) {
+      await agoraVoice.leave();
+      this.audioConnected = false;
+    }
+    return true;
+  }
+  if (action === 'resume') {
+    if (this.currentChannel && this.me && !clubhouseClient.getConfig().useSandbox) {
+      void this.rejoinAgoraAfterDrop(true);
+    }
+    return true;
+  }
+  if (action === 'quit' || action === 'close') {
+    await raceWithTimeout(
+      this.leaveRoom({ silent: true }).catch(() => undefined),
+      AGORA_LEAVE_QUIT_CAP_MS,
+      undefined,
+    );
+    return true;
+  }
+  return true;
+}
 
 export function startRoomPresence(this: ClubboxApp, channelId: string) : void {
     this.stopRoomPresence();
@@ -803,6 +825,59 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
     }
   }
 
+/** 24.3: fetch a fresh Agora token via join_channel and renewToken in place. */
+export async function renewAgoraToken(this: ClubboxApp): Promise<void> {
+  if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
+  const generation = this.roomSession.generation;
+  const wasMuted = audioEngine.getIsMuted();
+  try {
+    const channelId = this.channelApiId(this.currentChannel);
+    const joined = await clubhouseClient.joinChannel(channelId);
+    if (this.roomSession.generation !== generation || !this.currentChannel) return;
+    const token = joined?.token;
+    if (!token) {
+      console.warn('[Clubbox] token renew: join_channel returned no token');
+      return;
+    }
+    this.currentChannel = { ...this.currentChannel, token };
+    const ok = await agoraVoice.renewToken(token);
+    if (!ok) {
+      // Fall back to full rejoin at will-expire if renew fails.
+      await this.rejoinAgoraAfterDrop(false);
+      if (wasMuted) await agoraVoice.setMuted(true);
+    }
+  } catch (err) {
+    this.reportApiError(err);
+  }
+}
+
+/** After an Agora drop (24.2) or token did-expire (24.3): optionally refresh token, then rejoin. */
+export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean): Promise<void> {
+  if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
+  const generation = this.roomSession.generation;
+  const wasMuted = audioEngine.getIsMuted();
+  const wantSpeaker = this.isMeSpeaker();
+  try {
+    if (freshToken) {
+      const channelId = this.channelApiId(this.currentChannel);
+      const joined = await clubhouseClient.joinChannel(channelId);
+      if (this.roomSession.generation !== generation || !this.currentChannel) return;
+      if (joined?.token) {
+        this.currentChannel = { ...this.currentChannel, token: joined.token };
+      }
+    }
+    await this.connectRoomAudio(generation);
+    if (this.roomSession.generation !== generation) return;
+    if (wantSpeaker && agoraVoice.getIsJoined() && !agoraVoice.getIsSpeaker()) {
+      await agoraVoice.promoteToSpeaker();
+    }
+    if (wasMuted) await agoraVoice.setMuted(true);
+  } catch (err) {
+    this.reportApiError(err);
+    this.showToast(t('agoraConnectionLost'), '🔇');
+  }
+}
+
 export async function connectRoomAudio(this: ClubboxApp, generation: number) : Promise<void> {
     if (this.roomSession.generation !== generation || !this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
     if (!this.me) {
@@ -840,7 +915,13 @@ export async function connectRoomAudio(this: ClubboxApp, generation: number) : P
       return;
     }
     this.audioConnected = ok;
-    if (!ok) this.showToast(t('audioTokenGap'), '🔇');
+    if (!ok) {
+      const result = agoraVoice.getLastJoinResult();
+      if (result?.kind === 'banned') this.showToast(t('agoraBanned'), '🔇');
+      else if (result?.kind === 'device') this.showToast(t('micPermissionDenied'), '🔇');
+      else this.showToast(t('audioTokenGap'), '🔇');
+    }
+    void this.refreshConnectionStatus();
   }
 
 export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer?: boolean } = {}) : Promise<void> {
@@ -1051,6 +1132,7 @@ export function stageControlFlags(app: ClubboxApp) {
 
 export function wireRoomCtl(proto: ClubboxApp): void {
   proto.handleBeforeUnload = handleBeforeUnload;
+  proto.handleLifecycleEvent = handleLifecycleEvent;
   proto.startRoomPresence = startRoomPresence;
   proto.stopChatPolling = stopChatPolling;
   proto.syncChatPolling = syncChatPolling;
@@ -1091,6 +1173,8 @@ export function wireRoomCtl(proto: ClubboxApp): void {
   proto.allowAction = allowAction;
   proto.joinRoom = joinRoom;
   proto.connectRoomAudio = connectRoomAudio;
+  proto.rejoinAgoraAfterDrop = rejoinAgoraAfterDrop;
+  proto.renewAgoraToken = renewAgoraToken;
   proto.releaseRoomLocally = releaseRoomLocally;
   proto.leaveRoom = leaveRoom;
   proto.afterRoomExit = afterRoomExit;

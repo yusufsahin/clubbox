@@ -3,6 +3,7 @@ import type { AppPrefs } from '../../app/appPrefs';
 import type { ClubhouseConfig } from '../../api/client';
 import type { MeSettings, SoundEffectItem } from '../../api/types';
 import { SHORTCUT_ACTIONS, type ShortcutAction, type ShortcutMap } from '../../shortcuts';
+import { agoraDebugPreference } from '../../audio/agoraErrors';
 import { html, type SafeHtml } from '../html';
 
 export interface AccountReadout {
@@ -60,6 +61,15 @@ export type ConnectionStatusReadout = {
   realtimeKeys: boolean;
   pubnubConnected: boolean;
   agoraJoined: boolean;
+  /** Last Agora join/result label: "Joined" or "<classification> · <code>". */
+  agoraDetail: string;
+  /** Extras track sent bitrate+volume within the last 3 s (G-21). */
+  extrasSending: boolean;
+  rtcRtt?: number;
+  rtcSendBitrate?: number;
+  rtcRecvBitrate?: number;
+  rtcDuration?: number;
+  rtcRemotes?: Array<{ uid: string; packetLoss: number; delay: number }>;
 };
 
 export function settingsView(
@@ -73,6 +83,8 @@ export function settingsView(
   soundEffects: SoundEffectItem[] = [],
   editingSoundId: string | null = null,
   connectionStatus: ConnectionStatusReadout | null = null,
+  apiLogStats: { days: number; bytes: number } | null = null,
+  aiNoiseSuppression = false,
 ): SafeHtml {
   return html`
     <div style="max-width:780px; margin:0 auto;" data-page="settings" data-nav-contains="api-config">
@@ -133,6 +145,10 @@ export function settingsView(
           </select>
           <p id="output-device-note" hidden style="font-size:12px; color:var(--text-dim); margin-top:8px;">${t('outputUnsupported')}</p>
         </div>
+        <label style="display:flex; align-items:flex-start; gap:8px; margin-top:16px; cursor:pointer;">
+          <input type="checkbox" id="cfg-ai-noise" data-action="toggle-ai-noise" ${aiNoiseSuppression ? 'checked' : ''} />
+          <span><strong>${t('aiNoiseSuppression')}</strong><br />${t('aiNoiseSuppressionHelp')}</span>
+        </label>
         <p class="list-note" style="margin-top:12px;">${t('recordingNeedsConsent')}</p>
         <div class="virtual-cable-guide" data-virtual-cable-guide style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-subtle);">
           <h4 style="font-size:14px; font-weight:700; margin-bottom:6px;">${t('virtualCableGuideTitle')}</h4>
@@ -234,6 +250,10 @@ export function settingsView(
           <input type="checkbox" id="cfg-allow-recording" ${config.allowLocalRecording ? 'checked' : ''} />
           <span><strong>${t('allowLocalRecording')}</strong><br />${t('allowLocalRecordingHelp')}</span>
         </label>
+        <label style="display:flex; align-items:flex-start; gap:8px; margin-top:16px; cursor:pointer;">
+          <input type="checkbox" id="cfg-agora-debug" ${agoraDebugPreference() ? 'checked' : ''} />
+          <span><strong>${t('verboseVoiceLog')}</strong><br />${t('verboseVoiceLogHelp')}</span>
+        </label>
       </div>
 
       ${connectionStatus ? html`
@@ -243,7 +263,16 @@ export function settingsView(
           <div class="profile-setting-row"><span>${t('connectionStatusWeb')}</span><span>${connectionStatus.webSession ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
           <div class="profile-setting-row"><span>${t('connectionStatusRealtime')}</span><span>${connectionStatus.realtimeKeys ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
           <div class="profile-setting-row"><span>${t('connectionStatusPubNub')}</span><span>${connectionStatus.pubnubConnected ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
-          <div class="profile-setting-row"><span>${t('connectionStatusAgora')}</span><span>${connectionStatus.agoraJoined ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
+          <div class="profile-setting-row"><span>${t('connectionStatusAgora')}</span><span>${connectionStatus.agoraDetail || (connectionStatus.agoraJoined ? t('connectionStatusAgoraJoined') : t('connectionStatusBad'))}</span></div>
+          <div class="profile-setting-row"><span>${t('broadcastExtrasSending')}</span><span>${connectionStatus.extrasSending ? t('broadcastExtrasSendingOk') : t('broadcastExtrasSendingBad')}</span></div>
+          ${connectionStatus.rtcRtt != null ? html`
+            <div class="profile-setting-row"><span>${t('rtcStatsRtt')}</span><span>${String(connectionStatus.rtcRtt)} ms</span></div>
+            <div class="profile-setting-row"><span>${t('rtcStatsBitrate')}</span><span>↑${String(connectionStatus.rtcSendBitrate ?? 0)} ↓${String(connectionStatus.rtcRecvBitrate ?? 0)}</span></div>
+            <div class="profile-setting-row"><span>${t('rtcStatsDuration')}</span><span>${String(connectionStatus.rtcDuration ?? 0)} s</span></div>
+            ${(connectionStatus.rtcRemotes || []).slice(0, 6).map((r) => html`
+              <div class="profile-setting-row"><span>${t('rtcStatsRemote', { uid: r.uid })}</span><span>loss ${String(r.packetLoss)} · ${String(r.delay)} ms</span></div>
+            `)}
+          ` : ''}
         </div>
       </div>
       ` : ''}
@@ -252,6 +281,11 @@ export function settingsView(
         <h3 style="font-size:16px; font-weight:700; margin-bottom:6px;">${t('apiHealthTitle')}</h3>
         <p style="font-size:13px; font-weight:600; margin-bottom:8px;">${config.requestLogging ? t('evidenceLogOn') : t('evidenceLogOff')}</p>
         <p style="font-size:12px; color:var(--text-muted); margin-bottom:16px; line-height:1.5;">${t('apiHealthHelp')}</p>
+        ${apiLogStats ? html`
+          <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;" data-api-log-summary>
+            ${t('requestLogSummary', { days: String(apiLogStats.days), kb: String(Math.max(0, Math.round(apiLogStats.bytes / 1024))) })}
+          </p>
+        ` : ''}
         ${apiHealth.length === 0 ? html`<p class="list-note">${t('apiHealthEmpty')}</p>` : html`
           <div class="api-health-list" style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px;">
             ${apiHealth.slice(-12).reverse().map((row) => html`
@@ -266,6 +300,7 @@ export function settingsView(
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-secondary" type="button" data-action="copy-api-health-report" ${apiHealth.length ? '' : 'disabled'}>${t('apiHealthCopy')}</button>
           <button class="btn btn-secondary" type="button" data-action="reset-unsupported-routes">${t('apiHealthResetUnsupported')}</button>
+          <button class="btn btn-secondary" type="button" data-action="open-api-log-folder">${t('openRequestLogFolder')}</button>
         </div>
       </div>
 

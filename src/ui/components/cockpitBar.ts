@@ -33,6 +33,8 @@ export interface CockpitState {
   musicMuted: boolean;
   soundpadVolume: number;
   onStage: boolean;
+  /** Agora uplink/downlink 0–6; 0 = unknown. */
+  networkQuality?: { uplink: number; downlink: number };
 }
 
 function toggleBtn(
@@ -74,6 +76,12 @@ export function cockpitBar(state: CockpitState): SafeHtml {
   const showHand = state.canRaiseHand && !state.isSpeaker;
   const showRecord = state.canRecord || state.recording || state.canClip;
   const micLabel = state.isSpeaker ? (!state.muted ? t('liveBadge') : t('mutedLabel')) : t('micLabel');
+  const nq = state.networkQuality;
+  const nqScore = nq ? Math.max(nq.uplink, nq.downlink) : 0;
+  const nqLevel = !nq || nqScore <= 0 ? 'unknown' : nqScore <= 2 ? 'good' : nqScore <= 4 ? 'fair' : 'poor';
+  const nqTitle = nq
+    ? t('networkQualityTitle', { up: nq.uplink, down: nq.downlink })
+    : '';
   return html`
     <div class="cockpit-bar" data-cockpit="room">
       ${state.inRoom && state.roomTitle ? html`
@@ -87,8 +95,14 @@ export function cockpitBar(state: CockpitState): SafeHtml {
           title="${state.onStage ? state.roomTitle : t('backToRoom')}"
         >${!state.onStage ? html`<span class="room-bar-back" aria-hidden="true">←</span>` : ''}<span class="room-bar-title-text">${state.roomTitle}</span></button>
       ` : ''}
+      ${state.inRoom && nq ? html`<span
+        class="network-quality-dot network-quality-${nqLevel}"
+        data-network-quality
+        title="${nqTitle}"
+        aria-label="${nqTitle}"
+      ></span>` : ''}
       ${state.latestChat ? html`
-        <button class="chat-ticker" type="button" data-action="nav" data-tab="stage" title="${state.latestChat}">${state.latestChat}</button>
+        <button class="chat-ticker room-bar-foldable" type="button" data-action="nav" data-tab="stage" title="${state.latestChat}">${state.latestChat}</button>
       ` : ''}
       ${state.showAudioRetry ? html`
         <button class="btn btn-secondary audio-retry-btn" data-action="retry-audio" type="button">${t('retryAudio')}</button>
@@ -125,7 +139,7 @@ export function cockpitBar(state: CockpitState): SafeHtml {
         })}
         ${state.showMusicMute ? toggleBtn('toggle-music-mute', t('cockpitMusic'), state.musicMuted ? 'speakerOff' : 'speaker', {
           active: !state.musicMuted,
-          extraClass: state.musicMuted ? 'is-muted' : '',
+          extraClass: `room-bar-secondary${state.musicMuted ? ' is-muted' : ''}`,
           title: t('cockpitMusicTitle'),
         }) : ''}
       </div>
@@ -141,23 +155,26 @@ export function cockpitBar(state: CockpitState): SafeHtml {
 
         ${state.inRoom ? toggleBtn('toggle-reactions', t('reactions'), 'smile', {
           item: 'reactions',
+          extraClass: 'room-bar-secondary',
           active: state.reactionsOpen,
           disabled: !state.canReact,
         }) : ''}
 
         ${state.inRoom ? toggleBtn('toggle-sounds', t('sounds'), 'pads', {
           item: 'sounds',
+          extraClass: 'room-bar-secondary',
           active: state.soundsOpen,
         }) : ''}
 
         ${state.inRoom ? toggleBtn('save-clip', t('clip'), 'clip', {
+          extraClass: 'room-bar-foldable',
           disabled: !state.canClip,
           title: state.canClip ? t('clipTitle') : t('clipUnavailable'),
         }) : ''}
 
         ${state.inRoom && showRecord ? html`
           <button
-            class="toggle-state-btn ${state.recording ? 'record-active' : ''}"
+            class="toggle-state-btn room-bar-foldable ${state.recording ? 'record-active' : ''}"
             type="button"
             data-action="toggle-record"
             data-room-bar-item="record"
@@ -170,6 +187,7 @@ export function cockpitBar(state: CockpitState): SafeHtml {
 
         ${state.inRoom ? toggleBtn('toggle-chat', t('chat'), 'chat', {
           item: 'chat',
+          extraClass: 'room-bar-foldable',
           active: state.chatOpen,
           disabled: !state.canChat,
           title: state.unreadChat > 0 ? t('unreadChat', { count: state.unreadChat }) : (state.canChat ? t('chat') : t('chatOff')),
@@ -179,11 +197,40 @@ export function cockpitBar(state: CockpitState): SafeHtml {
         ${state.inRoom ? toggleBtn('open-room-details', t('details'), 'details', { item: 'details' }) : ''}
 
         ${state.inRoom ? html`
+          <button
+            class="toggle-state-btn room-bar-more ${state.overflowOpen ? 'active' : ''}"
+            type="button"
+            data-action="toggle-room-bar-more"
+            aria-label="${t('moreOptions')}"
+            title="${t('moreOptions')}"
+            aria-expanded="${state.overflowOpen ? 'true' : 'false'}"
+          >${icon('more')}<span class="room-bar-label visually-hidden">${t('moreOptions')}</span></button>
+        ` : ''}
+
+        ${state.inRoom ? html`
           <button class="btn btn-danger room-bar-leave" type="button" data-action="leave-room" data-room-bar-item="leave" aria-label="${t('leave')}" title="${t('leave')}">
             ${icon('leave')}<span class="room-bar-label visually-hidden">${t('leave')}</span>
           </button>
         ` : ''}
       </div>
+
+      ${state.overflowOpen && state.inRoom ? html`
+        <div class="room-bar-popover" data-room-bar-overflow>
+          ${state.latestChat ? html`
+            <button class="room-bar-overflow-item" type="button" data-action="nav" data-tab="stage">${t('chat')}: ${state.latestChat}</button>
+          ` : ''}
+          ${state.showMusicMute ? html`
+            <button class="room-bar-overflow-item" type="button" data-action="toggle-music-mute">${icon(state.musicMuted ? 'speakerOff' : 'speaker')}${t('cockpitMusic')}</button>
+          ` : ''}
+          <button class="room-bar-overflow-item" type="button" data-action="toggle-reactions" ${state.canReact ? '' : 'disabled'}>${icon('smile')}${t('reactions')}</button>
+          <button class="room-bar-overflow-item" type="button" data-action="toggle-sounds">${icon('pads')}${t('sounds')}</button>
+          <button class="room-bar-overflow-item" type="button" data-action="save-clip" ${state.canClip ? '' : 'disabled'}>${icon('clip')}${t('clip')}</button>
+          ${showRecord ? html`
+            <button class="room-bar-overflow-item" type="button" data-action="toggle-record" ${state.canRecord || state.recording ? '' : 'disabled'}>${icon('record')}${t('record')}</button>
+          ` : ''}
+          <button class="room-bar-overflow-item" type="button" data-action="toggle-chat" ${state.canChat ? '' : 'disabled'}>${icon('chat')}${t('chat')}</button>
+        </div>
+      ` : ''}
 
       ${state.reactionsOpen ? html`
         <div class="room-bar-popover" data-reactions-popover>

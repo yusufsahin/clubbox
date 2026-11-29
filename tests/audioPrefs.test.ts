@@ -35,6 +35,7 @@ test('audioPrefs round-trips applied voice effect and spatial flag', () => {
     micVolume: 0.8,
     monitorEnabled: true,
     spatialAudioEnabled: true,
+    aiNoiseSuppression: true,
     voiceEffectApplied: 'radio',
     remoteVolumes: {},
     externalDeviceId: 'vb-cable',
@@ -48,6 +49,7 @@ test('audioPrefs round-trips applied voice effect and spatial flag', () => {
   const next = readAudioPrefs();
   assert.equal(next.voiceEffectApplied, 'radio');
   assert.equal(next.spatialAudioEnabled, true);
+  assert.equal(next.aiNoiseSuppression, true);
   assert.equal(next.monitorEnabled, true);
   assert.equal(next.micVolume, 0.8);
   assert.equal(next.externalDeviceId, 'vb-cable');

@@ -1,0 +1,7 @@
+{
+  "endpoint": "get_user_social_clubs",
+  "status": 403,
+  "bodyKeys": [],
+  "error": "Authentication credentials were not provided.",
+  "evidence": "observed"
+}

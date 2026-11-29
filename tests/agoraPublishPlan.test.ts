@@ -4,9 +4,12 @@ import {
   agoraExtrasProfile,
   agoraMicProfile,
   agoraPublishTracks,
+  extrasCaptureModeFor,
   extrasNeedRepublish,
   keepMicMuteOnRepublish,
+  voicePublishPlan,
 } from '../src/audio/agoraPublishPlan.ts';
+import { SYSTEM_AUDIO_DEVICE_ID } from '../src/audio/externalConstraints.ts';
 
 test('Agora publish list is mic plus extras, extras optional', () => {
   assert.deepEqual(agoraPublishTracks('mic', 'vb-cable'), ['mic', 'vb-cable']);
@@ -53,4 +56,44 @@ test('extras republish when music mode changes on the same cable', () => {
     musicMode: true,
     publishedMusicMode: true,
   }), false);
+});
+
+test('extrasCaptureModeFor: external device paths and pad fallback (G-19)', () => {
+  assert.equal(extrasCaptureModeFor({
+    deviceId: 'cable-out',
+    systemId: SYSTEM_AUDIO_DEVICE_ID,
+    padsLoaded: true,
+    isSpeaker: true,
+  }), 'agora-mic');
+  assert.equal(extrasCaptureModeFor({
+    deviceId: SYSTEM_AUDIO_DEVICE_ID,
+    systemId: SYSTEM_AUDIO_DEVICE_ID,
+    padsLoaded: false,
+    isSpeaker: true,
+  }), 'custom-dest');
+  assert.equal(extrasCaptureModeFor({
+    deviceId: '',
+    systemId: SYSTEM_AUDIO_DEVICE_ID,
+    padsLoaded: true,
+    isSpeaker: true,
+  }), 'custom-dest');
+  assert.equal(extrasCaptureModeFor({
+    deviceId: null,
+    systemId: SYSTEM_AUDIO_DEVICE_ID,
+    padsLoaded: true,
+    isSpeaker: false,
+  }), 'none');
+  assert.equal(extrasCaptureModeFor({
+    deviceId: null,
+    systemId: SYSTEM_AUDIO_DEVICE_ID,
+    padsLoaded: false,
+    isSpeaker: true,
+  }), 'none');
+});
+
+test('voicePublishPlan: processed custom only when custom tracks send and effect is on', () => {
+  assert.equal(voicePublishPlan({ effect: 'radio', musicMode: false, customTrackSends: false }), 'raw-mic');
+  assert.equal(voicePublishPlan({ effect: 'radio', musicMode: false, customTrackSends: true }), 'processed-custom');
+  assert.equal(voicePublishPlan({ effect: 'none', musicMode: false, customTrackSends: true }), 'raw-mic');
+  assert.equal(voicePublishPlan({ effect: 'deep', musicMode: true, customTrackSends: true }), 'processed-custom');
 });

@@ -430,6 +430,10 @@ Then('I am on stage as moderator without a join_channel request', function (this
 
 Then('the broadcast mix sent to Agora contains the soundboard signal', function (this: ClubboxWorld) {
   assert.equal(this.agora.broadcastHasSoundboard, true);
+  assert.ok(
+    this.agora.publishedTracks.includes('extras'),
+    'extras track should be published after a pad play',
+  );
 });
 
 Then('the broadcast mix does not contain my microphone', function (this: ClubboxWorld) {

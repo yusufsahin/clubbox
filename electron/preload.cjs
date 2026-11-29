@@ -39,10 +39,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setNativeThemeSource: (source) => ipcRenderer.invoke('clubbox:set-native-theme', source),
   showDesktopNotification: (payload) => ipcRenderer.invoke('clubbox:desktop-notification', payload),
   appendApiLog: (record) => ipcRenderer.invoke('clubbox:api-log-append', record),
+  apiLogStats: () => ipcRenderer.invoke('clubbox:api-log-stats'),
+  openApiLogFolder: () => ipcRenderer.invoke('clubbox:open-api-log-folder'),
   runApiTriage: () => ipcRenderer.invoke('clubbox:run-api-triage'),
   pubnubSubscribe: (params) => ipcRenderer.invoke('clubbox:pubnub-subscribe', params),
   pubnubResubscribe: () => ipcRenderer.invoke('clubbox:pubnub-resubscribe'),
   pubnubUnsubscribe: () => ipcRenderer.invoke('clubbox:pubnub-unsubscribe'),
+  pubnubSetPaused: (paused) => ipcRenderer.invoke('clubbox:pubnub-set-paused', paused),
   ensureRealtimeConfig: () => ipcRenderer.invoke('clubbox:ensure-realtime-config'),
   connectionStatus: () => ipcRenderer.invoke('clubbox:connection-status'),
   micAccessStatus: () => ipcRenderer.invoke('clubbox:mic-access-status'),
@@ -61,5 +64,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('clubbox:realtime-config', listener);
     return () => ipcRenderer.removeListener('clubbox:realtime-config', listener);
+  },
+  onLifecycle: (callback) => {
+    const listener = (_event, payload) => {
+      void Promise.resolve(callback(payload)).then(
+        (ok) => ipcRenderer.send('clubbox:lifecycle-done', { ok: ok !== false }),
+        () => ipcRenderer.send('clubbox:lifecycle-done', { ok: false }),
+      );
+    };
+    ipcRenderer.on('clubbox:lifecycle', listener);
+    return () => ipcRenderer.removeListener('clubbox:lifecycle', listener);
   },
 });

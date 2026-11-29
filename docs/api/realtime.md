@@ -12,7 +12,7 @@ No PubNub HTTP calls captured yet.
 
 ## Agora URLs
 
-No Agora token-refresh endpoint was captured. The app does not invent one. When live audio fails to connect, it says so and asks you to leave and join again after that request is recorded.
+No dedicated Agora token-refresh endpoint was captured. Clubbox renews the RTC token by calling the observed `join_channel` route again, then `client.renewToken(token)` on `token-privilege-will-expire`. On `token-privilege-did-expire` it falls back to leave + join (same channel, role, mute). Api-log rows `agora_token_will_expire` / `agora_token_did_expire` / `agora_token_renew` record minutes-since-join and lengths only (24.3). When live audio fails to connect for other reasons, the UI still asks you to leave and join again.
 
 No Agora URLs captured yet. The app id, channel, and uid keys are recorded on `join_channel` in `web-api.md` when that response includes them.
 
@@ -66,3 +66,8 @@ Mute and "speaking" state come from Agora (remote audio mute / volume), not PubN
 The mobile app's action list also names `make_channel_public`, `make_channel_social`, `change_handraise_settings`, `uninvite_speaker`, `reject_speaker_invite`, `accept_speaker_invite`, `mute_speaker` and others; their payloads are unknown and are logged to API Health as unknown types until seen live.
 
 The production PubNub keys and Agora app id are the config block with a live Stripe key in the bundle; clubhouse-py's constants (`AGORA_KEY`, `PUBNUB_*_KEY`) match that block.
+
+## Seen live, not handled
+
+- `cumulative_count_update` keys: action, channel, num_ever
+- `update_speaker_call_status` keys: action, audio_profile, channel, is_on_call, user_id

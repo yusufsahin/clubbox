@@ -17,6 +17,29 @@ This document describes how Clubbox binds to the Clubhouse web API, what the tar
 | C5 | One active Clubhouse device at a time (Clubdeck manual) | Tell the user at sign-in that the phone may be signed out |
 | C6 | Live sign-in uses a visible clubhouse.com `/signin` surface (BrowserView in the login shell); cookies + `POST /web_api/me`. No hidden reCAPTCHA automation, no mobile-token path. Desktop without `webSession` and without sandbox is login-only. | ACC-1 / ACC-7 |
 
+### IPC surface (27.2)
+
+Every `ipcMain.handle` / `on` used by the renderer: `isTrustedSender` (main window main frame + app document URL). No renderer-supplied filesystem paths. URLs opened via shell are hardcoded allow-lists (`ms-settings` / macOS privacy pane) or fixed `userData/api-log`.
+
+| Channel | Guard | Validation |
+| --- | --- | --- |
+| `ch:request` | trusted sender | endpoint allow-list (`ipcGuard.isAllowedEndpoint`); `isPlainPayload` body; `pickHeaders` |
+| `clubbox:pubnub-subscribe` | trusted sender | origin allow-list; channel name regex; token/channelId required |
+| `clubbox:pubnub-resubscribe` / `unsubscribe` / `set-paused` | trusted sender | boolean pause only |
+| `clubbox:api-log-append` | trusted sender | `sanitizeApiLogAppend` (length caps, keys only) |
+| `clubbox:api-log-stats` / `open-api-log-folder` | trusted + `SHELL_CHANNELS` | no args; opens `userData/api-log` only |
+| `clubbox:run-api-triage` | trusted sender | no args |
+| `clubbox:shortcuts-get` / `set` | trusted sender | `sanitizeShortcuts` |
+| `clubbox:set-zoom` | trusted sender | finite number clamped 0.5–2 |
+| `clubbox:set-native-theme` | trusted sender | `system` \| `light` \| `dark` |
+| `clubbox:desktop-notification` | trusted sender | title ≤120 / body ≤500 |
+| `clubbox:open-signin` / embedded-signin-* / `close-signin` | trusted sender | bounds normalized |
+| `clubbox:has-web-session` / `clear-web-session` / `connection-status` / `ensure-realtime-config` / `mic-access-status` | trusted sender | no free-form paths |
+| `clubbox:open-mic-settings` | trusted sender | OS settings URL hardcoded |
+| `clubbox:lifecycle-done` | trusted sender | main→renderer lifecycle reply |
+
+CSP (`index.html`): no bare `https:` / `wss:` in `img-src` / `connect-src`; no `'unsafe-eval'`. `'wasm-unsafe-eval'` (+ `blob:`) is in `script-src` for Agora AI denoiser WASM (24.7).
+
 ---
 
 ## 2. Target architecture
@@ -174,6 +197,7 @@ Rules:
 - `agora_native_mute` from the response decides whether mute is signalled through Agora (`setMuted` on the track) instead of only the local gain — G-09.
 - Remote mute / speaking: Agora `user-info-updated` (`mute-audio` / `unmute-audio`), audio publish/unpublish, and `volume-indicator` — not PubNub (Phase 14.1).
 - SDK lazy-loaded on first room entry.
+- **Publish model (24.1b):** speakers publish the SDK mic track (raw capture, or a processed custom mic when a voice effect is applied — G-20) plus an optional second **extras** track. Extras come from `extrasCaptureMode`: external device id → SDK mic on that device; system-audio id → `createCustomAudioTrack` on the engine's broadcast-extras MediaStreamTrack; otherwise a lazy custom-dest that carries pads/music (G-19). `getSendStats()` records bytes/s per published track for the G-21 live check. Listeners publish nothing.
 
 ---
 
@@ -229,6 +253,11 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-16 | No log out | — | S3 | Closed in 66c8c22 (10.3 / ACC-3) |
 | G-17 | Discovery depends on the owner browsing; only 1 chunk scanned | recorder | S2 (process) | Closed in aab24e4 (11.0 bundle crawler) |
 | G-18 | Clubdeck-level studio features missing: chapters, paste link, audience search, keyword filters, mute everyone, ping multi-select | — | S3 | Closed in Task 11.5 — ping multi-select (RH-9); mute everyone was 11.3 |
+| G-19 | Soundboard pads reached the room only in system-audio (`custom-dest`) mode; with no external device they were local-only while the room bar still showed Sounds | `agoraVoice` / `audioSetupWizard` extras | S2 | Closed in 0002193 (24.1b) — pads mix into a lazy extras custom-dest; live bytes/s still Phase 29 |
+| G-20 | Voice effects (`wireMicEffects`) never reached the room; published mic was raw SDK capture | `agoraVoice` / `agoraPublishPlan` | S2 | Closed in 0002193 (24.1b) — applied effect publishes processed custom mic when speaking; live verify Phase 29 |
+| G-21 | Whether `createCustomAudioTrack` actually carries audio was never measured (older comment: custom tracks stayed silent); no `getLocalAudioStats` check | `agoraVoice.getSendStats` | S2 | Open — owner 24.1b / Phase 29 LIVE-CHECK (bytesSent > 0 while a pad plays) |
+| G-22 | PubNub disconnect reason not logged (`pubnub_status` only said "disconnected") | `pubnubClient.cjs` / main api-log | S2 | Closed in 024968d (26.1) — `http_<n>` / invalid_json / network / timeout / aborted |
+| G-23 | Sign-in window and popups used `sandbox:false` | `electron/main.cjs` / `windowPrefs.cjs` | S2 | Closed in cd49319 (27.1) — sandbox:true + shared prefs |
 
 ### Phase 12 decisions (closed — not blockers)
 
