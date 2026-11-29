@@ -35,7 +35,13 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-11-29 #11)
+### Last autonomous run (2026-11-29 #12)
+
+- Done: room-bar 1024 overflow fix (Phase 18.4 foldable + `⋯` menu + container queries). `room-bar-layout` e2e 8/8 green.
+- Active order still empty (parked only). Optional owner: live-toggle AI NS; full LIVE-CHECK M*/S*; Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+- Blocked / deferred: ST-9; parked Phase 28/23.5/30.
+
+### Previous autonomous run (2026-11-29 #11)
 
 - Done: re-checked Next-run checklist (all [x]); `npm run api:triage` → **NO NEW FAILURES**.
 - Stopped: Active order complete through 24.7; only parked items remain (Phase 28 / 30 / 23.5 / ST-9) — do not start.
