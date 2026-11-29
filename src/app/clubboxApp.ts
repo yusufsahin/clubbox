@@ -1629,6 +1629,19 @@ export class ClubboxApp {
         );
         return;
       }
+      if (
+        target instanceof HTMLInputElement
+        && (target.id === 'cfg-ai-noise' || action === 'toggle-ai-noise')
+      ) {
+        this.audioPrefs.aiNoiseSuppression = target.checked === true;
+        agoraVoice.setAiNoiseSuppressionPreferred(this.audioPrefs.aiNoiseSuppression);
+        this.saveAudioPrefs();
+        this.showToast(
+          this.audioPrefs.aiNoiseSuppression ? t('aiNoiseSuppressionOn') : t('aiNoiseSuppressionOff'),
+          '🎙️',
+        );
+        return;
+      }
       if (action === 'toggle-monitor' && target instanceof HTMLInputElement) {
         this.audioPrefs.monitorEnabled = target.checked === true;
         audioEngine.setMonitorEnabled(this.audioPrefs.monitorEnabled);

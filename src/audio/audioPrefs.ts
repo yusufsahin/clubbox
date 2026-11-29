@@ -8,6 +8,8 @@ export interface AudioPrefs {
   micVolume: number;
   monitorEnabled: boolean;
   spatialAudioEnabled: boolean;
+  /** Agora AI noise suppression (off by default; bypassed in music mode). */
+  aiNoiseSuppression: boolean;
   voiceEffectApplied: StoredVoiceEffect;
   remoteVolumes: Record<string, number>;
   externalDeviceId: string;
@@ -24,6 +26,7 @@ const DEFAULT_PREFS: AudioPrefs = {
   micVolume: 1,
   monitorEnabled: false,
   spatialAudioEnabled: false,
+  aiNoiseSuppression: false,
   voiceEffectApplied: 'none',
   remoteVolumes: {},
   externalDeviceId: '',
@@ -70,6 +73,7 @@ export function readAudioPrefs(): AudioPrefs {
       micVolume: clampVolume(parsed.micVolume),
       monitorEnabled: parsed.monitorEnabled === true,
       spatialAudioEnabled: parsed.spatialAudioEnabled === true,
+      aiNoiseSuppression: parsed.aiNoiseSuppression === true,
       voiceEffectApplied: readVoiceEffect(parsed.voiceEffectApplied),
       remoteVolumes,
       externalDeviceId: typeof parsed.externalDeviceId === 'string' ? parsed.externalDeviceId : '',

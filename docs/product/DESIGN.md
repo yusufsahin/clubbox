@@ -38,7 +38,7 @@ Every `ipcMain.handle` / `on` used by the renderer: `isTrustedSender` (main wind
 | `clubbox:open-mic-settings` | trusted sender | OS settings URL hardcoded |
 | `clubbox:lifecycle-done` | trusted sender | main→renderer lifecycle reply |
 
-CSP (`index.html`): no bare `https:` / `wss:` in `img-src` / `connect-src`; no `'unsafe-eval'` (`'wasm-unsafe-eval'` reserved for 24.7).
+CSP (`index.html`): no bare `https:` / `wss:` in `img-src` / `connect-src`; no `'unsafe-eval'`. `'wasm-unsafe-eval'` (+ `blob:`) is in `script-src` for Agora AI denoiser WASM (24.7).
 
 ---
 

@@ -464,6 +464,7 @@ export function renderSettingsView(this: ClubboxApp) {
     this.editingSoundId,
     this.connectionStatus,
     this.apiLogStats,
+    this.audioPrefs.aiNoiseSuppression === true,
   );
 }
 

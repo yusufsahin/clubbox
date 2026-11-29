@@ -35,6 +35,8 @@ import {
   updateSpeakingHold,
   type SpeakingHoldState,
 } from './speakingRings';
+import { aiNoisePlan } from './aiNoisePlan';
+import type { AIDenoiserExtension, IAIDenoiserProcessor } from 'agora-extension-ai-denoiser';
 
 export interface AgoraJoinOptions {
   isSpeaker: boolean;
@@ -118,6 +120,12 @@ export class AgoraVoiceEngine {
   private deviceListenersBound = false;
   /** Serialize join/leave so a second join awaits the previous leave (24.6). */
   private readonly sessionGate = new ExclusiveAsync();
+  /** Settings › Audio preference (24.7); music mode bypasses at sync time. */
+  private aiNoisePreferred = false;
+  private denoiserExt: AIDenoiserExtension | null = null;
+  private denoiserProc: IAIDenoiserProcessor | null = null;
+  private denoiserPipedTrack: ILocalAudioTrack | null = null;
+  private denoiserSyncChain: Promise<void> = Promise.resolve();
 
   // Same default as AGORA_APP_ID_FALLBACK. See docs/api/realtime.md.
   public appId: string = AGORA_APP_ID_FALLBACK;
@@ -774,6 +782,131 @@ export class AgoraVoiceEngine {
       `AEC=${micProfile.AEC}`,
       `extras=${this.extrasAudioTrack ? 'yes' : 'no'}`,
     );
+    await this.syncAiNoiseProcessor();
+  }
+
+  /** Settings › Audio "AI noise suppression" (off by default). No republish. */
+  public setAiNoiseSuppressionPreferred(enabled: boolean): void {
+    this.aiNoisePreferred = enabled === true;
+    void this.syncAiNoiseProcessor();
+  }
+
+  public getAiNoiseSuppressionPreferred(): boolean {
+    return this.aiNoisePreferred;
+  }
+
+  private syncAiNoiseProcessor(): Promise<void> {
+    this.denoiserSyncChain = this.denoiserSyncChain
+      .then(() => this.syncAiNoiseProcessorExclusive())
+      .catch((err) => {
+        console.warn('[AgoraRTC] AI denoiser sync failed:', this.formatAgoraError(err));
+      });
+    return this.denoiserSyncChain;
+  }
+
+  private async syncAiNoiseProcessorExclusive(): Promise<void> {
+    const plan = aiNoisePlan({
+      preferred: this.aiNoisePreferred,
+      musicMode: audioEngine.getIsMusicMode(),
+    });
+    const track = this.localAudioTrack;
+    // Processed custom mic bypasses the SDK pipe; keep processor disabled.
+    if (!track || this.processedVoiceTrack || !this.isJoined || !this.isSpeaker) {
+      await this.disableDenoiserOnly();
+      return;
+    }
+    if (plan === 'disable') {
+      await this.disableDenoiserOnly();
+      return;
+    }
+    const proc = await this.ensureDenoiserPiped(track);
+    if (!proc) return;
+    if (!proc.enabled) {
+      await proc.enable();
+      console.log('[AgoraRTC] AI noise suppression enabled');
+    }
+  }
+
+  private async ensureDenoiserPiped(track: ILocalAudioTrack): Promise<IAIDenoiserProcessor | null> {
+    const AgoraRTC = await this.loadSdk();
+    if (!this.denoiserExt) {
+      const { AIDenoiserExtension } = await import('agora-extension-ai-denoiser');
+      const extension = new AIDenoiserExtension({
+        assetsPath: './denoiser',
+        fetchOptions: { cache: 'no-cache' },
+      });
+      if (!extension.checkCompatibility()) {
+        console.warn('[AgoraRTC] AI denoiser unsupported in this runtime');
+        return null;
+      }
+      AgoraRTC.registerExtensions([extension]);
+      this.denoiserExt = extension;
+    }
+    if (this.denoiserProc && this.denoiserPipedTrack === track) {
+      return this.denoiserProc;
+    }
+    await this.teardownDenoiserPipe();
+    const processor = this.denoiserExt.createProcessor();
+    processor.on('pipeerror', (error: Error) => {
+      console.warn('[AgoraRTC] AI denoiser pipeerror:', error?.message || error);
+      try {
+        processor.unpipe();
+        track.unpipe();
+        track.pipe(track.processorDestination);
+      } catch {
+        // ignore
+      }
+    });
+    processor.on('overload', () => {
+      console.warn('[AgoraRTC] AI denoiser overload');
+    });
+    track.pipe(processor).pipe(track.processorDestination);
+    this.denoiserProc = processor;
+    this.denoiserPipedTrack = track;
+    return processor;
+  }
+
+  private async disableDenoiserOnly(): Promise<void> {
+    const proc = this.denoiserProc;
+    if (proc?.enabled) {
+      try {
+        await proc.disable();
+        console.log('[AgoraRTC] AI noise suppression disabled');
+      } catch (err) {
+        console.warn('[AgoraRTC] AI denoiser disable failed:', this.formatAgoraError(err));
+      }
+    }
+  }
+
+  private async teardownDenoiserPipe(): Promise<void> {
+    const proc = this.denoiserProc;
+    const track = this.denoiserPipedTrack;
+    this.denoiserProc = null;
+    this.denoiserPipedTrack = null;
+    if (!proc) return;
+    try {
+      if (proc.enabled) await proc.disable();
+    } catch {
+      // ignore
+    }
+    try {
+      proc.unpipe();
+    } catch {
+      // ignore
+    }
+    if (track) {
+      try {
+        track.unpipe();
+        track.pipe(track.processorDestination);
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      await proc.destroy();
+    } catch {
+      // ignore
+    }
   }
 
   /**
@@ -919,6 +1052,7 @@ export class AgoraVoiceEngine {
       await this.localAudioTrack.setEnabled(false);
       await this.client.publish([this.processedVoiceTrack]);
       console.log('[AgoraRTC] published processed voice', effect, `ctx=${ctx.state}`);
+      await this.syncAiNoiseProcessor();
     } catch (err) {
       console.warn('[AgoraRTC] processed voice publish failed:', this.formatAgoraError(err));
       try {
@@ -997,6 +1131,7 @@ export class AgoraVoiceEngine {
       }
     }
     this.closeProcessedVoiceTrack();
+    await this.teardownDenoiserPipe();
     if (this.localAudioTrack) {
       this.localAudioTrack.stop();
       this.localAudioTrack.close();

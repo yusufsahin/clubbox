@@ -28,12 +28,21 @@ Clubhouse app" unless Phase 29 proves otherwise.
 - [x] 29.2 — apply live-check-2026-11-29 (partial session: join/leave/audio/music)
 - [x] 27.2 — IPC and CSP review
 - [x] 24.5 — speaking indicators
-- [ ] 24.7 — noise suppression
+- [x] 24.7 — noise suppression
 - Phase 30: Won't for now — live-check 2026-11-29 saw no community moderation 2xx on `/web_api/` (checklist M*/S* NOT SEEN).
 - **Parked (owner, 2026-11-29) — do not start:** Phase 28 (file split; do a split only when a task above must touch
   that file anyway, as a separate pure-move commit), Phase 30 (community features; reopen only if 29.2 shows a
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
+
+### Last autonomous run (2026-11-29 #10)
+
+- Done: **24.7** AI noise suppression (agora-extension-ai-denoiser 2.0.2; Settings › Audio off-by-default;
+  music-mode bypass; CSP `script-src 'wasm-unsafe-eval' blob:`; WASM ~6 MB copied to `dist/denoiser`).
+- Tests: `npm test` green (unit 50+243, BDD 197); `tsc`/`lint`/`build` green; theme e2e settings screenshots refreshed.
+- Note: `room-bar-layout` e2e still fails at 1024px (scrollWidth 597 > 463) light+dark — pre-existing, unrelated to 24.7.
+- Next: Status Active order empty (parked only). Optional owner: live-toggle AI NS in a room; full LIVE-CHECK M*/S*.
+- Blocked / deferred: ST-9; parked Phase 28/23.5/30. Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
 
 ### Previous run (owner instruction, 2026-10-12 #8)
 
@@ -132,7 +141,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | Order | Task | Status |
 | --- | --- | --- |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
-| 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.3 + 24.6 Uygulandı (live checks pending); 24.4/24.5/24.7 open |
+| 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |
 | 0c | **Phase 25 State truth + voice diagnostics** | 25.2 Uygulandı; 25.1 / 25.3 / 25.4 open (after 27.1 per Active order) |
 | 0d | **Phase 26 PubNub robustness** · **Phase 27 Electron hardening** | Open |
 | 0e | **Phase 29 Owner live-verification pass** | Open — 29.1 then STOP |
@@ -140,7 +149,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | — | **Phase 31 Mobile API transport (Clubdeck path)** | **Won't (2026-11-29)** — mobile sign-in is reCAPTCHA-gated; code never delivered without a valid `rc_token`; faking it is forbidden |
 | 1 | **0.7 Review fixes (2026-10-11 #2)** — navigation guard, packaged recorder, clip worklet path, auto-armed clip buffer, 429/visibility, CORS proxy token leak | Uygulandı |
 | 1b | **0.8 Followers / following / friends lists** — bundle scan + labeled UI hunt; live UI uses only counts + mutual lists | Uygulandı for counts, mutual names, and chat people. The public web bundle does not contain get_followers, get_following, or get_online_friends. get_friend_zone_match and get_social_club_members are in-bundle and not called. The labeled click-through still needs a signed-in session. |
-| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done. **Active order (2026-11-29, studio focus):** 25.2 → 24.1b → 24.2 → 24.3 → 24.6 → 26.1 → 26.2 → 27.1 → 25.1 → 25.3 → 25.4 → 24.4 → 29.1 (STOP) → 29.2 → 27.2 → 24.5 → 24.7. Parked: Phase 28, Phase 30, 23.5, ST-9. |
+| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done. **Active order (2026-11-29, studio focus):** complete through 24.7. Parked: Phase 28, Phase 30, 23.5, ST-9. |
 | — | **10.1** / **10.2** / **10.4** / **10.5** / **11.0** / **11.8 (warn)** | Uygulandı |
 | 1c | **0.9 / 12.2 Verified by use** — request log + in-app triage (no recorder) | Uygulandı. Verified by use: endpoints the owner exercises become `observed` via userData `api-log` + startup triage / `npm run api:triage` (list grows with normal use). |
 | 2 | **0.6 Community Guidelines risk** — hidden reCAPTCHA sign-in, polling, recording, distribution | Uygulandı (code). Sign-in is a visible clubhouse.com window, polling pauses when the window is hidden, recording is opt-in, and there is no publish config. A public release is still your decision. |

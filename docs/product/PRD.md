@@ -140,7 +140,7 @@ _Catalog re-baselined 2026-11-29 from code; live state per Phase 29._
 
 | ID | Feature | HC | CD | Today | Evidence | Priority |
 | --- | --- | --- | --- | --- | --- | --- |
-| ST-1 | Input/output device, mic gain, monitor | | ✓ | ✅ | — | P0 |
+| ST-1 | Input/output device, mic gain, monitor | | ✓ | ✅ (+ AI noise suppression opt-in, 24.7) | — | P0 |
 | ST-2 | Music mode (no AEC/NS/AGC, stereo, headphone warning) | ✓ | ✓ | ✅ | — | P0 |
 | ST-3 | Soundboard: local files, volume, duck button, stop all, hotkeys | | ✓ | ✅ (pads mix into extras track — G-19; live verify Phase 29) | — | P0 |
 | ST-4 | Recording (opt-in, replays-on rooms, compressed/lossless) | | ✓ | ✅ | — | P1 |
