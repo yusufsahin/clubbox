@@ -35,14 +35,21 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-11-29 #10)
+### Last autonomous run (2026-11-29 #11)
+
+- Done: re-checked Next-run checklist (all [x]); `npm run api:triage` → **NO NEW FAILURES**.
+- Stopped: Active order complete through 24.7; only parked items remain (Phase 28 / 30 / 23.5 / ST-9) — do not start.
+- Note: `room-bar-layout` e2e still fails at 1024px (pre-existing). Optional owner: live-toggle AI NS; full LIVE-CHECK M*/S*;
+  answer Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+- Blocked / deferred: ST-9; parked Phase 28/23.5/30.
+
+### Previous autonomous run (2026-11-29 #10)
 
 - Done: **24.7** AI noise suppression (agora-extension-ai-denoiser 2.0.2; Settings › Audio off-by-default;
   music-mode bypass; CSP `script-src 'wasm-unsafe-eval' blob:`; WASM ~6 MB copied to `dist/denoiser`).
 - Tests: `npm test` green (unit 50+243, BDD 197); `tsc`/`lint`/`build` green; theme e2e settings screenshots refreshed.
 - Note: `room-bar-layout` e2e still fails at 1024px (scrollWidth 597 > 463) light+dark — pre-existing, unrelated to 24.7.
-- Next: Status Active order empty (parked only). Optional owner: live-toggle AI NS in a room; full LIVE-CHECK M*/S*.
-- Blocked / deferred: ST-9; parked Phase 28/23.5/30. Questions: Q-25.2; Q-24.2; Q-26.2; Q-19.
+- Next: Status Active order empty (parked only).
 
 ### Previous run (owner instruction, 2026-10-12 #8)
 
@@ -142,9 +149,9 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | --- | --- | --- |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
 | 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |
-| 0c | **Phase 25 State truth + voice diagnostics** | 25.2 Uygulandı; 25.1 / 25.3 / 25.4 open (after 27.1 per Active order) |
-| 0d | **Phase 26 PubNub robustness** · **Phase 27 Electron hardening** | Open |
-| 0e | **Phase 29 Owner live-verification pass** | Open — 29.1 then STOP |
+| 0c | **Phase 25 State truth + voice diagnostics** | 25.1–25.4 Uygulandı |
+| 0d | **Phase 26 PubNub robustness** · **Phase 27 Electron hardening** | 26.1–26.2, 27.1–27.2 Uygulandı |
+| 0e | **Phase 29 Owner live-verification pass** | 29.1–29.2 Uygulandı (partial live-check; M*/S* optional) |
 | — | **Phase 28 File split** · **Phase 30 Community feature candidates** | Parked by owner 2026-11-29 (studio focus). Phase 30's features move to the mobile transport (31.4) if 31.1 succeeds. |
 | — | **Phase 31 Mobile API transport (Clubdeck path)** | **Won't (2026-11-29)** — mobile sign-in is reCAPTCHA-gated; code never delivered without a valid `rc_token`; faking it is forbidden |
 | 1 | **0.7 Review fixes (2026-10-11 #2)** — navigation guard, packaged recorder, clip worklet path, auto-armed clip buffer, 429/visibility, CORS proxy token leak | Uygulandı |
