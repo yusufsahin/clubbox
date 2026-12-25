@@ -32,6 +32,15 @@ export type RealtimeRoomCoordinatorDeps = {
 
 const CHAT_POLL_MS = 15_000;
 
+function asUserId(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const id = Number(value);
+    return id > 0 ? id : 0;
+  }
+  return 0;
+}
+
 export class RealtimeRoomCoordinator {
   channel: CHChannelDetail | null = null;
   chatOpen = false;
@@ -40,7 +49,7 @@ export class RealtimeRoomCoordinator {
   reconnecting = false;
   private readonly client: ClubhouseApiClient;
   private readonly hub: RealtimeHub;
-  private readonly myUserId: number;
+  private myUserId: number;
   private readonly callbacks: RealtimeRoomCallbacks;
   private readonly setIntervalFn: (fn: () => void, ms: number) => number;
   private readonly clearIntervalFn: (id: number) => void;
@@ -89,6 +98,8 @@ export class RealtimeRoomCoordinator {
     this.channel = detail;
     this.chatMessages = [];
     this.authRecoveryStopped = false;
+    const liveId = asUserId(this.client.getCurrentUserId());
+    if (liveId) this.myUserId = liveId;
     const channelId = detail.channel || String(detail.channel_id);
     const params: PubNubSubscribeParams = {
       channelId,
@@ -100,7 +111,7 @@ export class RealtimeRoomCoordinator {
       timeToken: detail.pubnub_time_token,
       channels: roomPubNubChannels(channelId, this.myUserId, detail.users.some((user) => user.user_id === this.myUserId && !!user.is_moderator)),
     };
-    if (params.token) this.hub.subscribe(params);
+    if (params.token && this.myUserId) this.hub.subscribe(params);
     this.startPresence(channelId);
     this.syncChatPolling();
   }
@@ -114,7 +125,7 @@ export class RealtimeRoomCoordinator {
     this.authRecoveryStopped = false;
   }
 
-  /** 26.2: refresh pubnub_token from me / room snapshot; at most once per 5 min. */
+  /** 26.2: refresh the room pubnub_token by rejoining; at most once per 5 min. */
   private async handleAuthFailure(): Promise<void> {
     if (!this.channel || this.authRecoveryStopped) return;
     const now = Date.now();
@@ -129,13 +140,30 @@ export class RealtimeRoomCoordinator {
     this.reconnecting = true;
     this.callbacks.onStatus?.(true);
     try {
-      const me = await this.client.getMe() as {
-        pubnub_token?: string | null;
-        pubnub_origin?: string | null;
-      };
-      const token = (typeof me.pubnub_token === 'string' && me.pubnub_token)
-        || this.channel.pubnub_token
-        || '';
+      if (!asUserId(this.client.getCurrentUserId()) && !this.myUserId) {
+        const me = await this.client.getMe();
+        const id = asUserId(me.user_profile?.user_id);
+        if (id) this.myUserId = id;
+      }
+      const channelId = this.channel.channel || String(this.channel.channel_id);
+      let token = this.channel.pubnub_token || '';
+      let origin = this.channel.pubnub_origin;
+      let heartbeat = this.channel.pubnub_heartbeat_value;
+      let heartbeatInterval = this.channel.pubnub_heartbeat_interval;
+      let timeToken = this.channel.pubnub_time_token;
+      try {
+        // Room grants live on the join token. me.pubnub_token is the account token.
+        const joined = await this.client.joinChannel(channelId);
+        if (typeof joined.pubnub_token === 'string' && joined.pubnub_token) {
+          token = joined.pubnub_token;
+          origin = joined.pubnub_origin || origin;
+          heartbeat = joined.pubnub_heartbeat_value ?? heartbeat;
+          heartbeatInterval = joined.pubnub_heartbeat_interval ?? heartbeatInterval;
+          timeToken = joined.pubnub_time_token ?? timeToken;
+        }
+      } catch {
+        // Stay on the room snapshot token when rejoin is rate-limited.
+      }
       if (!token) {
         this.authRecoveryStopped = true;
         this.callbacks.onUiMessage?.('realtime-auth-refresh');
@@ -144,9 +172,10 @@ export class RealtimeRoomCoordinator {
       const next: CHChannelDetail = {
         ...this.channel,
         pubnub_token: token,
-        pubnub_origin: (typeof me.pubnub_origin === 'string' && me.pubnub_origin)
-          || this.channel.pubnub_origin
-          || 'clubhouse.pubnubapi.com',
+        pubnub_origin: origin || 'clubhouse.pubnubapi.com',
+        pubnub_heartbeat_value: heartbeat,
+        pubnub_heartbeat_interval: heartbeatInterval,
+        pubnub_time_token: timeToken,
       };
       await this.enter(next);
     } catch {

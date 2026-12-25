@@ -92,6 +92,24 @@ test('a people list reads sandbox users and a cursor, and ignores an uncaptured 
   assert.deepEqual(readPeopleList({ users: [], next_cursor: null }), { users: [], nextCursor: null });
 });
 
+test('join users expose the speaker invite as is_invited_as_speaker', () => {
+  const invited = readProfile({
+    user_id: 42,
+    name: 'Me',
+    username: 'me',
+    is_invited_as_speaker: true,
+  });
+  assert.equal(invited?.is_invited_to_speak, true);
+  const named = readProfile({
+    user_id: 42,
+    name: 'Me',
+    username: 'me',
+    is_invited_to_speak: false,
+    is_invited_as_speaker: true,
+  });
+  assert.equal(named?.is_invited_to_speak, false, 'the internal flag wins when both names are present');
+});
+
 test('mutual names come from the profile arrays and chat people are not a friends list', () => {
   const profile = readProfile({
     user_id: 7,
