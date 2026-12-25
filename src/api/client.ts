@@ -236,6 +236,10 @@ function normalizeFeedUser(raw: unknown): Record<string, unknown> | null {
     has_protected_profile: record.has_protected_profile ?? profile.has_protected_profile,
   };
   delete user.is_following;
+  const invited = typeof user.is_invited_to_speak === 'boolean'
+    ? user.is_invited_to_speak
+    : user.is_invited_as_speaker;
+  if (typeof invited === 'boolean') user.is_invited_to_speak = invited;
   return user;
 }
 
@@ -739,7 +743,8 @@ export class ClubhouseApiClient {
   }
 
   public getCurrentUserId(): number | null {
-    if (this.config.userId != null) return this.config.userId;
+    const saved = numericId(this.config.userId);
+    if (saved != null) return saved;
     if (this.getSandbox()) return MOCK_ME.user_id;
     return null;
   }
@@ -1057,7 +1062,7 @@ export class ClubhouseApiClient {
       this.updateConfig({
         webSession: true,
         useSandbox: false,
-        userId: res.user_profile.user_id,
+        userId: numericId(res.user_profile.user_id) ?? null,
       });
       // Already-signed-in users never open the sign-in window — crawl for PubNub/Agora keys here.
       void desktopApi?.ensureRealtimeConfig?.();

@@ -230,7 +230,7 @@ export function readProfile(raw: unknown, depth = 0): CHUser | null {
   const muted = flag(record.is_muted);
   const speaking = flag(record.is_speaking);
   const hand = flag(record.is_hand_raised);
-  const invited = flag(record.is_invited_to_speak);
+  const invited = flag(record.is_invited_to_speak) ?? flag(record.is_invited_as_speaker);
   if (speaker != null) user.is_speaker = speaker;
   if (moderator != null) user.is_moderator = moderator;
   if (muted != null) user.is_muted = muted;
