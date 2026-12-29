@@ -47,7 +47,18 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-12-29 #14)
+### Last autonomous run (2026-12-29 #15)
+
+- Done: no open tasks in the Active order. `api:triage` on the 2026-12-15 … 12-29 log:
+  - `join_channel` 429 (2×, each followed ~200 ms later by a second, successful join): a repeated join for the same room is now ignored while one is in flight (2abdc51).
+  - `pubnub_status` 403 (16×, 12-24 … 12-29): already fixed by cd1f4ee (production PubNub keys); regression test added.
+  - Triage table no longer reports stale pending failures or incoming PubNub events as failed API calls (8624758).
+  - `become_speaker` and `audience_reply` → observed. Three new unhandled PubNub events recorded in `docs/api/realtime.md`.
+- Tests: `npm test` green (unit 56 + 350, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green.
+- Blocked: none. Still waiting for the owner's LIVE-CHECK §6 (A1–A8). Parked: 28 / 30 / 23.5 / ST-9.
+- Questions for the owner: Q-32.5, Q-RT-1; earlier Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+
+### Previous autonomous run (2026-12-29 #14)
 
 - Done: **32.1–32.7** on `fix/audio-phase-32` (not pushed). Stopped after 32.7; the owner runs `docs/product/LIVE-CHECK.md` §6 (A1–A8).
 - Tests: `npm test` green (unit 56 + 344, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; e2e 18 passed.
@@ -159,6 +170,7 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Questions for the owner
 
+- **Q-RT-1 (2026-12-29) — unhandled live PubNub events.** The log shows `set_channel_title` (4×), `new_channel_reaction` (9×) and `update_user_capabilities` (1×), listed in `docs/api/realtime.md`. The log keeps key names only, so value types are unknown. Should a later task apply live title changes and reactions?
 - **Q-32.5 (2026-12-29) — groupId matching for unknown devices.** The wizard blocks an external input and speakers that share a groupId when neither has a known cable label. That also blocks a USB interface or headset used as both External and speakers. Keep blocking, or only warn for those?
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
 - **Q-24.2 (2026-11-29) — network drop BDD?** `room_listener.feature` has no "network drop reconnects" scenario. 24.2 covered `planConnectionDrop` in unit tests. Add the BDD scenario, or keep unit-only?
