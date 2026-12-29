@@ -23,6 +23,9 @@ export type ElectronAPI = {
   pubnubUnsubscribe?: () => Promise<{ ok: boolean }>;
   pubnubSetPaused?: (paused: boolean) => Promise<{ ok: boolean }>;
   ensureRealtimeConfig?: () => Promise<{ ok: boolean; reason?: string; hasKeys?: boolean }>;
+  recordingOpen?: (name: string) => Promise<{ ok: boolean; id?: string; cancelled?: boolean }>;
+  recordingAppend?: (id: string, data: ArrayBuffer) => Promise<{ ok: boolean }>;
+  recordingFinish?: (id: string, complete: boolean) => Promise<{ ok: boolean; savedName?: string }>;
   connectionStatus?: () => Promise<{
     ok: boolean;
     webSession?: boolean;

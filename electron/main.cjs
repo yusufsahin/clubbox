@@ -10,6 +10,7 @@ const {
   systemPreferences,
   powerMonitor,
   desktopCapturer,
+  dialog,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -23,6 +24,9 @@ const {
   sanitizeNotificationPayload,
   sanitizeApiLogAppend,
 } = require('./ipcGuard.cjs');
+const { createRecordingWriter } = require('./recordingWriter.cjs');
+const recordingWriter = createRecordingWriter();
+let recordingDialogOpen = false;
 const { appendApiLog, apiLogDir, summarizeApiLog } = require('./apiLog.cjs');
 const { runStartupTriage } = require('./apiTriage.cjs');
 const { createBundleCrawler, repairStaleRealtimeConfig } = require('./bundleCrawler.cjs');
@@ -294,6 +298,9 @@ function createWindow() {
     });
   });
 
+  const recordingOwner = mainWindow.webContents.id;
+  mainWindow.webContents.once('destroyed', () => { void recordingWriter.abandon(recordingOwner); });
+  mainWindow.webContents.on('render-process-gone', () => { void recordingWriter.abandon(recordingOwner); });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -422,6 +429,30 @@ function applyGlobalShortcuts(map) {
   }
   return failed;
 }
+
+// Native recording is a user-selected, write-only destination. Never accept paths from IPC.
+ipcMain.handle('clubbox:recording-open', async (event, name) => {
+  if (!isTrustedSender(event) || recordingDialogOpen) return { ok: false };
+  const owner = event.sender.id;
+  const suggested = typeof name === 'string' && /^[a-zA-Z0-9_-]{1,100}\.webm$/.test(name) ? name : 'clubbox-recording.webm';
+  recordingDialogOpen = true;
+  try {
+    const choice = await dialog.showSaveDialog(mainWindow, { defaultPath: suggested, filters: [{ name: 'WebM audio', extensions: ['webm'] }] });
+    if (choice.canceled || !choice.filePath || !isTrustedSender(event)) return { ok: false, cancelled: true };
+    const result = await recordingWriter.open(choice.filePath, owner);
+    if (!isTrustedSender(event)) { if (result.id) await recordingWriter.finish(result.id, owner, false); return { ok: false, cancelled: true }; }
+    return result;
+  } catch { return { ok: false }; }
+  finally { recordingDialogOpen = false; }
+});
+ipcMain.handle('clubbox:recording-append', (event, id, data) => {
+  if (!isTrustedSender(event) || typeof id !== 'string') return { ok: false };
+  return recordingWriter.append(id, event.sender.id, data);
+});
+ipcMain.handle('clubbox:recording-finish', (event, id, complete) => {
+  if (!isTrustedSender(event) || typeof id !== 'string' || typeof complete !== 'boolean') return { ok: false };
+  return recordingWriter.finish(id, event.sender.id, complete);
+});
 
 ipcMain.handle('clubbox:shortcuts-get', (event) => {
   if (!isTrustedSender(event)) return null;

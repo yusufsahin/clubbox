@@ -1,4 +1,5 @@
 import { t } from '../../i18n';
+import { icon } from '../icons';
 import { html, type SafeHtml } from '../html';
 
 export interface LoginState {
@@ -11,6 +12,7 @@ export function loginView(state: LoginState): SafeHtml {
   const busy = state.busy ? 'disabled' : '';
   return html`
     <div class="login-shell">
+      <div class="login-brand-v3" aria-hidden="true">${icon('mic', 32)}</div>
       <h2 class="login-title">${t('signInTitle')}</h2>
       <p class="login-help">${state.desktop ? t('signInHelp') : t('signInHelperDesktop')}</p>
       <p class="list-note login-one-device">${t('oneDeviceWarning')}</p>

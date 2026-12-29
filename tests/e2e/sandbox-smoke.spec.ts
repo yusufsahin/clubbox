@@ -77,8 +77,14 @@ test('sandbox dev build: hallway and settings smoke', async () => {
   const userData = tempUserData();
   const { app, page, errors, liveHosts } = await launchClubbox(userData);
   try {
-    await page.locator(place('explore')).click();
+    const hallwayNav = page.locator(place('explore'));
+    await hallwayNav.focus();
+    await hallwayNav.press('Enter');
+    await expect(hallwayNav).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('body')).toContainText(/Tech|Refresh|room|sandbox|Future of Social/i);
+    await expect(page.locator('label[for="hallway-keyword-input"]')).toBeVisible();
+    await expect(page.locator('[data-privacy-chips] [aria-pressed="true"]')).toHaveCount(1);
+    await expect(page.locator('.room-card h3').first()).toBeVisible();
 
     await page.locator('[data-action="open-settings"]').click();
     await expect(page.locator('body')).toContainText(/Settings|Ayarlar/i);

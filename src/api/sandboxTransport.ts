@@ -88,6 +88,7 @@ export class SandboxBackend {
   private handRaised = false;
   private sandboxTick = 0;
   private sandboxSpeakerInvites = new Set<string>();
+  private sandboxHandInteractions = new Set<string>();
   private readonly hooks: SandboxBackendHooks;
 
   constructor(hooks: SandboxBackendHooks = {}) {
@@ -310,12 +311,14 @@ export class SandboxBackend {
         };
 
         this.currentChannel = channelDetail;
+        this.handRaised = channel.users.some((user) => user.user_id === MOCK_ME.user_id && !user.is_speaker && user.is_hand_raised);
         return { success: true, ...channelDetail } as T;
       }
 
       case 'leave_channel': {
         const channel = this.mockChannels.find((entry) => this.sameChannel(entry, input.channel));
         if (channel) {
+          this.sandboxHandInteractions.delete(String(channel.channel_id));
           channel.users = channel.users.filter((user) => user.user_id !== MOCK_ME.user_id);
           this.syncChannelCounts(channel);
           if (!channel.users.some((user) => user.is_moderator)) this.dropMockChannel(channel);
@@ -337,7 +340,19 @@ export class SandboxBackend {
         return { success: true } as T;
 
       case 'audience_reply': {
+        const channel = this.mockChannels.find((entry) => this.sameChannel(entry, input.channel));
+        const current = this.currentChannel;
+        const mine = channel?.users.find((user) => user.user_id === MOCK_ME.user_id);
+        if (!channel || !current || !this.sameChannel(channel, current.channel) || !mine || mine.is_speaker || mine.is_moderator || mine.is_invited_to_speak) {
+          return { success: false } as T;
+        }
+        if (input.raiseHands && (channel.is_handraise_enabled === false || channel.handraise_permission === 0)) return { success: false } as T;
         this.handRaised = input.raiseHands;
+        // Manual hand requests must remain testable without the unrelated automatic demo invite.
+        this.sandboxHandInteractions.add(String(channel.channel_id));
+        mine.is_hand_raised = input.raiseHands;
+        this.syncChannelCounts(channel);
+        current.has_raised_hands = channel.has_raised_hands;
         return { success: true } as T;
       }
 
@@ -350,6 +365,7 @@ export class SandboxBackend {
           user.is_hand_raised = false;
         }
         if (channel) this.syncChannelCounts(channel);
+        if (user?.user_id === MOCK_ME.user_id) this.handRaised = false;
         return { success: true } as T;
       }
 
@@ -359,7 +375,9 @@ export class SandboxBackend {
         if (user && !user.is_speaker) {
           user.is_invited_to_speak = true;
           user.is_hand_raised = false;
+          if (user.user_id === MOCK_ME.user_id) this.handRaised = false;
         }
+        if (channel) this.syncChannelCounts(channel);
         return { success: true } as T;
       }
 
@@ -635,8 +653,14 @@ export class SandboxBackend {
       case 'invite_to_existing_channel':
       case 'make_channel_public':
       case 'make_channel_social':
-      case 'reject_speaker_invite':
         return { success: true } as T;
+
+      case 'reject_speaker_invite': {
+        const channel = this.mockChannels.find((entry) => this.sameChannel(entry, input.channel));
+        const listener = channel?.users.find((user) => user.user_id === (input.userId ?? MOCK_ME.user_id));
+        if (listener) listener.is_invited_to_speak = false;
+        return { success: !!listener } as T;
+      }
 
       case 'get_conversations':
         return {
@@ -751,7 +775,7 @@ export class SandboxBackend {
     }
 
     const inviteKey = String(channel.channel_id);
-    if (!this.sandboxSpeakerInvites.has(inviteKey)) {
+    if (!this.sandboxSpeakerInvites.has(inviteKey) && !this.sandboxHandInteractions.has(inviteKey)) {
       const listener = channel.users.find((user) => user.user_id === MOCK_ME.user_id && !user.is_speaker);
       if (listener) {
         listener.is_invited_to_speak = true;
