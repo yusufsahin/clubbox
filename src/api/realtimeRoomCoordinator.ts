@@ -151,6 +151,7 @@ export class RealtimeRoomCoordinator {
       let heartbeat = this.channel.pubnub_heartbeat_value;
       let heartbeatInterval = this.channel.pubnub_heartbeat_interval;
       let timeToken = this.channel.pubnub_time_token;
+      let users = this.channel.users;
       try {
         // Room grants live on the join token. me.pubnub_token is the account token.
         const joined = await this.client.joinChannel(channelId);
@@ -161,6 +162,9 @@ export class RealtimeRoomCoordinator {
           heartbeatInterval = joined.pubnub_heartbeat_interval ?? heartbeatInterval;
           timeToken = joined.pubnub_time_token ?? timeToken;
         }
+        if (Array.isArray(joined.users) && joined.users.length > 0) {
+          users = joined.users;
+        }
       } catch {
         // Stay on the room snapshot token when rejoin is rate-limited.
       }
@@ -169,15 +173,16 @@ export class RealtimeRoomCoordinator {
         this.callbacks.onUiMessage?.('realtime-auth-refresh');
         return;
       }
-      const next: CHChannelDetail = {
+      const next: CHChannelDetail = mergeChannelUsers({
         ...this.channel,
         pubnub_token: token,
         pubnub_origin: origin || 'clubhouse.pubnubapi.com',
         pubnub_heartbeat_value: heartbeat,
         pubnub_heartbeat_interval: heartbeatInterval,
         pubnub_time_token: timeToken,
-      };
+      }, users);
       await this.enter(next);
+      this.callbacks.onChannelUpdate?.(next);
     } catch {
       this.authRecoveryStopped = true;
       this.callbacks.onUiMessage?.('realtime-auth-refresh');

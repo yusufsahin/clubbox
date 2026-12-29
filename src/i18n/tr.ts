@@ -217,6 +217,8 @@ export const tr: Record<MessageKey, string> = {
   invitedToSpeakTitle: 'Konuşmaya davet edildin',
   invitedToSpeakBody: 'Sahneye katılmak için kabul et. Mikrofon, sen açana kadar sessiz kalır.',
   accept: 'Kabul et',
+  acceptInvite: 'Daveti kabul et',
+  acceptInviteTitle: 'Konuşmacı davetini kabul et ve sahneye çık',
   studioTagline: 'Masaüstü ses stüdyosu',
   navigation: 'Gezinme',
   liveStage: 'Canlı sahne',

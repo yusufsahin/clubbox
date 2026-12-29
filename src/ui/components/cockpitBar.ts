@@ -33,6 +33,8 @@ export interface CockpitState {
   musicMuted: boolean;
   soundpadVolume: number;
   onStage: boolean;
+  /** Listener still has a pending speaker invite. */
+  invitePending?: boolean;
   /** Agora uplink/downlink 0–6; 0 = unknown. */
   networkQuality?: { uplink: number; downlink: number };
 }
@@ -73,7 +75,8 @@ function toggleBtn(
 }
 
 export function cockpitBar(state: CockpitState): SafeHtml {
-  const showHand = state.canRaiseHand && !state.isSpeaker;
+  const showAcceptInvite = !!state.invitePending && !state.isSpeaker;
+  const showHand = state.canRaiseHand && !state.isSpeaker && !showAcceptInvite;
   const showRecord = state.canRecord || state.recording || state.canClip;
   const micLabel = state.isSpeaker ? (!state.muted ? t('liveBadge') : t('mutedLabel')) : t('micLabel');
   const nq = state.networkQuality;
@@ -145,6 +148,12 @@ export function cockpitBar(state: CockpitState): SafeHtml {
       </div>
 
       <div class="cockpit-right">
+        ${showAcceptInvite ? toggleBtn('accept-invite', t('acceptInvite'), 'hand', {
+          item: 'hand',
+          active: true,
+          title: t('acceptInviteTitle'),
+          extra: 'id="accept-invite-btn"',
+        }) : ''}
         ${showHand ? toggleBtn('toggle-hand', t('hand'), 'hand', {
           item: 'hand',
           active: state.handRaised,

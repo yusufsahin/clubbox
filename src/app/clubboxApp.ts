@@ -2,6 +2,7 @@
 import { emptyRoomSession } from '../api/guards';
 import type { CreateChannelTargets } from '../api/createComposer';
 import { conversationKind } from '../api/roomActions';
+import { pendingSpeakerInvite } from '../api/speakerInvite';
 import { talkPartners, type PeopleListKind } from '../api/relationship';
 import type { ClubboxAppCtlMethods } from './ctlMethods.ts';
 import { electronAPI } from './electronApi.ts';
@@ -127,6 +128,7 @@ export class ClubboxApp {
   recordDurationSec: number = 0;
   pingTimer: number | null = null;
   chatTimer: number | null = null;
+  inviteSnapshotTimer: number | null = null;
   activityTimer: number | null = null;
   roomTitleOptions: string[] = [];
   createChannelTargets: CreateChannelTargets | null = null;
@@ -196,6 +198,7 @@ export class ClubboxApp {
       if (banner) banner.hidden = !reconnecting;
       // Hub connect/fail toggles shouldPollChat — arm HTTP chat fallback when PubNub is down.
       this.syncChatPolling();
+      this.syncInviteSnapshotPolling();
     },
     onUiMessage: (message) => {
       if (message === 'realtime-auth-refresh') {
@@ -1453,6 +1456,7 @@ export class ClubboxApp {
       canRaiseHand: clubhouseClient.supports('audience_reply'),
       showAudioRetry: !!this.currentChannel && this.audioConnected === false && !clubhouseClient.getConfig().useSandbox,
       isSpeaker: this.isMeSpeaker(),
+      invitePending: pendingSpeakerInvite(this.currentChannel?.users, this.me?.user_id),
       inRoom: !!this.currentChannel,
       roomTitle: this.currentChannel?.topic ?? '',
       effects: audioEngine.soundEffects,
