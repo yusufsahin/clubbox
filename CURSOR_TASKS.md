@@ -1368,3 +1368,32 @@ Do not join rooms or mark results yourself.
 7. A voice effect is heard in the room.
 8. The wizard blocks speakers set to CABLE Input.
 ```
+
+## Phase 33 — Recording, diagnostics and room reliability (owner instruction, 2026-12-29)
+
+```text
+Branch fix/reliability-phase-33, from fix/audio-phase-32. Follows the ARCH-000 review (aefa9ea).
+Owner decisions: reliability scope only; per-speaker volume and the private voice mode change listening only,
+never the recording or clips.
+- Failing tests first. Do not edit features/*.feature. One commit per task ("33.x: ..."). Do not push.
+- Out of scope: single room kernel, Phase 28, new audio features, captions/AI, sign-in flow.
+Baseline: unit 56 + 358, BDD 197 / 1141; npm audit 27 (2 critical, 8 high, 17 moderate).
+```
+
+Stage A
+- 33.1 Electron 44 patch, install-electron before packaging, .nvmrc/engines, explicit strict.
+- 33.2 Tests on the real roomCtl lifecycle; fix confirmed races and duplicate chat polling.
+- 33.3 Stop an active recording when permission is gone.
+- 33.4 Independent recording path.
+- 33.5 Clip buffer, 5–55 s rule, evidence for the live clip permission.
+- 33.6 In-app text prompt instead of window.prompt.
+- 33.7 Bounded, redacted API Health; clipboard check.
+- 33.8 Unknown RTC values.
+
+Stage B
+- 33.9 Recorder state machine.
+- 33.10 Stream recordings to disk (Music/Clubbox), shutdown and recovery.
+
+Stage C
+- 33.11 Remaining dependencies, release output, release gates, CI.
+- 33.12 Live check steps, then STOP.
