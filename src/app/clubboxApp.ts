@@ -8,7 +8,15 @@ import { talkPartners, type PeopleListKind } from '../api/relationship';
 import type { ClubboxAppCtlMethods } from './ctlMethods.ts';
 import { electronAPI } from './electronApi.ts';
 import { stageControlFlags } from './roomCtl.ts';
-import { playPad, reportMicLost, selectMicDevice, setMicLevel, switchMusicProfile } from './studioCtl.ts';
+import {
+  playPad,
+  reportMicLost,
+  reportSystemAudioProblem,
+  selectMicDevice,
+  setMicLevel,
+  switchMusicProfile,
+  watchSystemAudio,
+} from './studioCtl.ts';
 import { wireAppControllers } from './wireControllers.ts';
 
 import { PubNubRoomSource } from '../api/pubnubRoomSource';
@@ -25,7 +33,7 @@ import {
   type CableCheckStep,
 } from '../audio/audioSetupWizard';
 import { SYSTEM_AUDIO_DEVICE_ID } from '../audio/externalConstraints';
-import { systemAudioCaptureAllowed } from '../audio/externalDuck';
+import { systemAudioAllowedFor } from '../audio/externalDuck';
 import { readAppPrefs, syncSystemThemeListener, zoomFactorFromPercent } from './appPrefs';
 import { popView, pushView, type ViewSnapshot } from './viewStack';
 import { readShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts';
@@ -427,6 +435,7 @@ export class ClubboxApp {
       this.showToast(t('microphoneChangedTo', { label }), '🎙️');
     });
     agoraVoice.onMicLost(() => reportMicLost(this));
+    watchSystemAudio(this);
     agoraVoice.onTokenWillExpire(() => {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       void this.renewAgoraToken();
@@ -834,12 +843,10 @@ export class ClubboxApp {
       }));
     const platform = electronAPI()?.platform;
     const outputId = audioEngine.getOutputDeviceId() || this.audioPrefs.outputDeviceId || '';
-    const defaultOut = devices.find((device) => device.kind === 'audiooutput' && device.deviceId === 'default')?.deviceId
-      || 'default';
     let systemOk = false;
     let systemReason = '';
     if (platform === 'win32') {
-      if (systemAudioCaptureAllowed(outputId, defaultOut)) {
+      if (systemAudioAllowedFor(outputId, devices)) {
         systemOk = true;
       } else {
         systemReason = t('externalSystemAudioEchoGuard');
@@ -945,11 +952,20 @@ export class ClubboxApp {
     this.saveAudioPrefs();
     if (agoraVoice.isInChannel()) {
       await agoraVoice.ensureExternalPublished();
+      if (deviceId === SYSTEM_AUDIO_DEVICE_ID && !agoraVoice.externalIsLive()) {
+        reportSystemAudioProblem(this, 'failed');
+        return;
+      }
       if (!agoraVoice.externalIsLive() && !audioEngine.isExternalActive()) {
         this.showToast(t('externalAudioOff'), '🔊');
       }
     } else {
       const ok = await audioEngine.startExternal(deviceId);
+      if (!ok && deviceId === SYSTEM_AUDIO_DEVICE_ID) {
+        audioEngine.setExternalDeviceId('');
+        reportSystemAudioProblem(this, 'failed');
+        return;
+      }
       if (!ok) {
         this.showToast(t('externalAudioOff'), '🔊');
         this.renderRoomDetails();
@@ -1718,6 +1734,7 @@ export class ClubboxApp {
         this.audioPrefs.outputDeviceId = target.value;
         this.saveAudioPrefs();
         audioEngine.setOutputDevice(target.value);
+        void agoraVoice.recheckSystemAudio();
       } else if (
         target instanceof HTMLInputElement
         && (target.id === 'sound-name' || target.id === 'sound-icon' || target.id === 'sound-hotkey'

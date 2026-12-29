@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach, mock } from 'node:test';
 import { clubhouseClient } from '../src/api/client.ts';
-import { playPad } from '../src/app/studioCtl.ts';
+import { playPad, watchSystemAudio } from '../src/app/studioCtl.ts';
 import { agoraVoice } from '../src/audio/agoraVoice.ts';
 import { audioEngine } from '../src/audio/audioEngine.ts';
+import { SYSTEM_AUDIO_DEVICE_ID } from '../src/audio/externalConstraints.ts';
+import { resolveDefaultOutputId, systemAudioAllowedFor } from '../src/audio/externalDuck.ts';
+import { t } from '../src/i18n/index.ts';
 import { fakeApp } from './support/fakeApp.ts';
 import {
   FakeAgora, audioWorld, installFakeAudio, internals, reaches, resetAudioWorld, runFrame,
@@ -226,4 +229,115 @@ test('32.2 only a custom track proves that custom tracks send', async () => {
   padsTrack()!.stats = { sendBitrate: 48000, sendVolumeLevel: 9000 };
   agoraVoice.sampleSendStats();
   assert.equal(agoraVoice.getCustomTrackSends(), true);
+});
+
+// --- 32.3 ---
+
+const outputs = [
+  { kind: 'audiooutput', deviceId: 'default', label: 'Default - Speakers (Realtek)', groupId: 'g1' },
+  { kind: 'audiooutput', deviceId: 'speakers', label: 'Speakers (Realtek)', groupId: 'g1' },
+  { kind: 'audiooutput', deviceId: 'phones', label: 'Headphones (USB)', groupId: 'g2' },
+];
+
+function windowsWith(output: string) {
+  internals(globalThis).window.electronAPI = { platform: 'win32' };
+  audioWorld.devices = outputs;
+  audioEngine.setOutputDevice(output);
+}
+
+test('32.3 the default output resolves to the real device', () => {
+  assert.equal(resolveDefaultOutputId(outputs), 'speakers');
+  const shared = [
+    { kind: 'audiooutput', deviceId: 'default', label: 'Varsayılan - B', groupId: 'g' },
+    { kind: 'audiooutput', deviceId: 'a', label: 'A', groupId: 'g' },
+    { kind: 'audiooutput', deviceId: 'b', label: 'B', groupId: 'g' },
+  ];
+  assert.equal(resolveDefaultOutputId(shared), 'b');
+  assert.equal(resolveDefaultOutputId(shared.map((d) => ({ ...d, groupId: '' }))), 'b');
+  assert.equal(resolveDefaultOutputId([{ ...outputs[0], groupId: 'x', label: 'Default - Gone' }, outputs[1]]), '');
+  assert.equal(resolveDefaultOutputId([outputs[1]]), '');
+  assert.equal(systemAudioAllowedFor('speakers', outputs), false);
+  assert.equal(systemAudioAllowedFor('phones', outputs), true);
+  assert.equal(systemAudioAllowedFor('phones', outputs.slice(1)), false);
+});
+
+test('32.3 the app echo guard blocks the real default device', async () => {
+  windowsWith('speakers');
+  await ui.app.refreshExternalAudioOptions();
+  assert.equal(ui.app.systemAudioAvailable, false);
+  audioEngine.setOutputDevice('phones');
+  await ui.app.refreshExternalAudioOptions();
+  assert.equal(ui.app.systemAudioAvailable, true);
+});
+
+test('32.3 system audio capture starts in a room and is published directly', async () => {
+  windowsWith('phones');
+  await joinAsSpeaker(SYSTEM_AUDIO_DEVICE_ID);
+  assert.equal(audioWorld.displayMedia.length, 1);
+  const [video, loopback] = audioWorld.opened;
+  assert.equal(video.readyState, 'ended');
+  const track = externalTrack()!;
+  assert.equal(track.kind, 'custom');
+  assert.equal(track.origin.label, loopback.label);
+  assert.equal(track.origin.dest, null);
+  assert.equal(track.volume, 80);
+  assert.ok(sdk.published.has(track));
+
+  audioEngine.setExternalMuted(true);
+  assert.equal(track.muted, true);
+  assert.equal(loopback.enabled, true, 'the local copy is untouched');
+  audioEngine.setExternalMuted(false);
+
+  await ui.app.applyMusicMode();
+  assert.equal(audioWorld.displayMedia.length, 1, 'capture survives a music-mode change');
+  assert.ok(sdk.published.has(externalTrack()!));
+});
+
+test('32.3 an existing capture is reused', async () => {
+  windowsWith('phones');
+  await audioEngine.startExternal(SYSTEM_AUDIO_DEVICE_ID);
+  await joinAsSpeaker(SYSTEM_AUDIO_DEVICE_ID);
+  assert.equal(audioWorld.displayMedia.length, 1);
+  assert.equal(agoraVoice.externalIsLive(), true);
+});
+
+for (const failure of ['capture', 'publish'] as const) {
+  test(`32.3 a failed system audio ${failure} shows a toast and is not live`, async () => {
+    windowsWith('phones');
+    await joinAsSpeaker();
+    const off = watchSystemAudio(ui.app);
+    if (failure === 'capture') audioWorld.failDisplayMedia = true;
+    else sdk.beforePublish = (track) => { if (track.kind === 'custom') throw new Error('nope'); };
+    await ui.app.setExternalAudioDevice(SYSTEM_AUDIO_DEVICE_ID);
+    off();
+    assert.deepEqual(ui.messages(), [t('externalSystemAudioFailed')]);
+    assert.equal(agoraVoice.externalIsLive(), false);
+    assert.equal(audioEngine.isExternalActive(), false);
+    assert.equal(audioEngine.getExternalDeviceId(), '');
+    assert.equal(ui.app.audioPrefs.externalDeviceId, '');
+    assert.ok(audioWorld.opened.every((track) => track.readyState === 'ended'));
+  });
+}
+
+test('32.3 saved system audio is guarded and reported on join', async () => {
+  windowsWith('speakers');
+  const off = watchSystemAudio(ui.app);
+  await joinAsSpeaker(SYSTEM_AUDIO_DEVICE_ID);
+  off();
+  assert.equal(audioWorld.displayMedia.length, 0);
+  assert.equal(externalTrack(), null);
+  assert.deepEqual(ui.messages(), [t('externalSystemAudioEchoGuard')]);
+});
+
+test('32.3 moving output onto the default device stops system audio', async () => {
+  windowsWith('phones');
+  const off = watchSystemAudio(ui.app);
+  await joinAsSpeaker(SYSTEM_AUDIO_DEVICE_ID);
+  ui.app.bindEvents();
+  ui.fire('change', { target: ui.control({ id: 'cfg-output-device', value: 'speakers' }) });
+  await settle();
+  off();
+  assert.equal(externalTrack(), null);
+  assert.equal(audioEngine.isExternalActive(), false);
+  assert.deepEqual(ui.messages(), [t('externalSystemAudioEchoGuard')]);
 });

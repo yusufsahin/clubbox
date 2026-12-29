@@ -9,6 +9,7 @@ const {
   nativeTheme,
   systemPreferences,
   powerMonitor,
+  desktopCapturer,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -28,6 +29,7 @@ const { createBundleCrawler, repairStaleRealtimeConfig } = require('./bundleCraw
 const { createPubNubClient } = require('./pubnubClient.cjs');
 const { cookieLooksLikeSession, pathLooksSignedIn, urlLooksSignedIn } = require('./webSessionSignals.cjs');
 const { mainWindowPrefs, signInWindowPrefs, signInPopupPrefs } = require('./windowPrefs.cjs');
+const { createDisplayCaptureHandler } = require('./displayCapture.cjs');
 
 const REQUEST_TIMEOUT_MS = 20000;
 const DEV_SERVER_ORIGIN = 'http://localhost:5173';
@@ -228,19 +230,12 @@ function createWindow() {
     callback(false);
   });
 
-  // Windows loopback for External audio (ST-11). Only the trusted main window may request it.
   if (typeof session.defaultSession.setDisplayMediaRequestHandler === 'function') {
-    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
-      const fromMain = mainWindow
-        && !mainWindow.isDestroyed()
-        && request?.frame
-        && request.frame === mainWindow.webContents.mainFrame;
-      if (!fromMain || process.platform !== 'win32') {
-        callback({});
-        return;
-      }
-      callback({ audio: 'loopback' });
-    }, { useSystemPicker: false });
+    session.defaultSession.setDisplayMediaRequestHandler(createDisplayCaptureHandler({
+      platform: process.platform,
+      mainFrame: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.mainFrame : null),
+      getScreens: () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }),
+    }), { useSystemPicker: false });
   }
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {

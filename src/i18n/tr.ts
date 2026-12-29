@@ -338,6 +338,7 @@ export const tr: Record<MessageKey, string> = {
   externalSystemAudioEchoGuard: 'Sistem sesini yakalamadan önce Clubbox hoparlörünü sistem varsayılanından farklı bir cihaza ayarla — yoksa oda geri dönüp yankı yapar.',
   externalSystemAudioMacHint: 'Sistem sesi yakalama burada yalnızca Windows’ta. Mac’te Harici ses olarak sanal cihaz (BlackHole veya Loopback) seç.',
   externalSystemAudioDesktopOnly: 'Sistem sesi yakalama için Windows’ta Clubbox masaüstü uygulaması gerekir.',
+  externalSystemAudioFailed: 'Sistem sesi yakalanamadı. Harici ses kapatıldı.',
   virtualCableGuideTitle: 'Sanal kablo kullanmak',
   virtualCableGuideBody: 'Oda ayrıntılarında Harici ses olarak Voicemeeter, VB-Cable veya BlackHole seç — mikrofonunu değiştirmen gerekmez. Diğer uygulamayı o kabloya yönlendir; Clubbox onu sesinle karıştırır.',
   audioSetupTitle: 'Müzik ve harici ses kurulumu',

@@ -336,6 +336,7 @@ export const en = {
   externalSystemAudioEchoGuard: 'Set Clubbox speakers to a different device than the system default before capturing system audio — otherwise the room would loop back and echo.',
   externalSystemAudioMacHint: 'System audio capture is Windows-only here. On Mac, choose a virtual device (BlackHole or Loopback) as External audio.',
   externalSystemAudioDesktopOnly: 'System audio capture needs the Clubbox desktop app on Windows.',
+  externalSystemAudioFailed: 'Could not capture system audio. External audio is off.',
   virtualCableGuideTitle: 'Using a virtual cable',
   virtualCableGuideBody: 'Choose Voicemeeter, VB-Cable or BlackHole as External audio in Room details — you do not need to replace your microphone. Route the other app into that cable; Clubbox mixes it with your voice.',
   audioSetupTitle: 'Music & external audio setup',

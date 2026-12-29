@@ -3,7 +3,7 @@ import { audioEngine } from '../audio/audioEngine.ts';
 import { writeAudioPrefs } from '../audio/audioPrefs.ts';
 import { eventToAccelerator, normalizeShortcuts, writeShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts.ts';
 import { adjustZoomPercent, readAppPrefs, writeAppPrefs, zoomFactorFromPercent } from './appPrefs.ts';
-import { agoraVoice } from '../audio/agoraVoice.ts';
+import { agoraVoice, type SystemAudioProblem } from '../audio/agoraVoice.ts';
 import { t } from '../i18n/index.ts';
 import { html } from '../ui/html.ts';
 import { soundboardView } from '../ui/views/soundboard.ts';
@@ -333,6 +333,19 @@ export function reportMicLost(app: ClubboxApp): void {
     app.showToast(t('micStageFailed'), '🔇');
     app.renderCockpit();
     app.renderStage();
+  }
+
+/** Turn a failed system audio selection off so it is never shown as live. */
+export function reportSystemAudioProblem(app: ClubboxApp, reason: SystemAudioProblem): void {
+    app.audioPrefs.externalDeviceId = '';
+    app.saveAudioPrefs();
+    app.showToast(t(reason === 'echo' ? 'externalSystemAudioEchoGuard' : 'externalSystemAudioFailed'), '🔊');
+    app.renderCockpit();
+    app.renderRoomDetails();
+  }
+
+export function watchSystemAudio(app: ClubboxApp): () => void {
+    return agoraVoice.onSystemAudioProblem((reason) => reportSystemAudioProblem(app, reason));
   }
 
 export function setMicLevel(app: ClubboxApp, value: number): void {

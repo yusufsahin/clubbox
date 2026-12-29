@@ -60,3 +60,38 @@ export function systemAudioCaptureAllowed(
   if (out === 'default' || out === 'communications') return false;
   return out !== def;
 }
+
+type DeviceLike = { kind?: string; deviceId: string; label?: string; groupId?: string };
+
+const isAliasId = (id: string) => !id || id === 'default' || id === 'communications';
+
+/**
+ * Map Chromium's "default" / "communications" alias to the real device in `devices`.
+ * Alias labels look like "Default - <real label>" with a localized prefix. Returns '' when unknown.
+ */
+export function resolveDeviceAlias(aliasId: string, devices: readonly DeviceLike[]): string {
+  if (!isAliasId(aliasId)) return aliasId;
+  const alias = devices.find((device) => device.deviceId === (aliasId || 'default'));
+  if (!alias) return '';
+  const real = devices.filter((device) => !isAliasId(device.deviceId));
+  const aliasLabel = (alias.label ?? '').trim();
+  const byLabel = (list: readonly DeviceLike[]) => {
+    const hits = list.filter((device) => {
+      const label = (device.label ?? '').trim();
+      return !!label && (aliasLabel === label || aliasLabel.endsWith(` - ${label}`));
+    });
+    return hits.length === 1 ? hits[0].deviceId : '';
+  };
+  const group = alias.groupId ? real.filter((device) => device.groupId === alias.groupId) : [];
+  if (group.length === 1) return group[0].deviceId;
+  return byLabel(group) || byLabel(real);
+}
+
+export function resolveDefaultOutputId(devices: readonly DeviceLike[]): string {
+  return resolveDeviceAlias('default', devices.filter((device) => device.kind === 'audiooutput'));
+}
+
+/** Echo guard against the real default output. An unknown default blocks capture. */
+export function systemAudioAllowedFor(clubboxOutputId: string, devices: readonly DeviceLike[]): boolean {
+  return systemAudioCaptureAllowed(clubboxOutputId, resolveDefaultOutputId(devices));
+}

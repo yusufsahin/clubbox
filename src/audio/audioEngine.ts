@@ -5,6 +5,7 @@ import {
   DEFAULT_DUCK_DB,
   initialDuckState,
   stepDuckEnvelope,
+  systemAudioAllowedFor,
   VOICE_DUCK_THRESHOLD,
   type DuckEnvelopeState,
 } from './externalDuck';
@@ -961,6 +962,15 @@ export class AudioEngine {
     return this.externalLevel;
   }
 
+  /** Echo guard for the current output device. */
+  public async canCaptureSystemAudio(): Promise<boolean> {
+    try {
+      return systemAudioAllowedFor(this.outputDeviceId, await navigator.mediaDevices.enumerateDevices());
+    } catch {
+      return false;
+    }
+  }
+
   public getExternalMediaTrack(): MediaStreamTrack | null {
     return this.externalStream?.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
   }
@@ -1023,12 +1033,17 @@ export class AudioEngine {
       if (deviceId === SYSTEM_AUDIO_DEVICE_ID) {
         this.lastExternalConstraints = null;
         this.lastExternalCapture = 'system';
+        // Chromium turns voice processing on for loopback unless told otherwise.
         stream = await navigator.mediaDevices.getDisplayMedia({
-          audio: true,
+          audio: externalInputConstraints(''),
           video: true,
         });
-        // Drop video tracks — we only need loopback audio.
-        for (const track of stream.getVideoTracks()) track.stop();
+        // Electron requires a video source; only the loopback audio is kept.
+        for (const track of stream.getVideoTracks()) {
+          track.stop();
+          stream.removeTrack(track);
+        }
+        if (stream.getAudioTracks().length === 0) throw new Error('no loopback audio track');
       } else {
         const audio = externalInputConstraints(deviceId);
         this.lastExternalConstraints = { ...audio };

@@ -64,6 +64,8 @@ export type AgoraJoinResult = {
   code: string;
 };
 
+export type SystemAudioProblem = 'echo' | 'failed';
+
 export type AgoraSendStat = {
   kind: 'mic' | 'external' | 'pads';
   sendBitrate: number;
@@ -143,6 +145,7 @@ export class AgoraVoiceEngine {
   private lastMicRecoveryAt = 0;
   private micRecoveries = 0;
   private onMicLostCallbacks: (() => void)[] = [];
+  private onSystemAudioProblemCallbacks: ((reason: SystemAudioProblem) => void)[] = [];
   /** Settings › Audio preference (24.7); music mode bypasses at sync time. */
   private aiNoisePreferred = false;
   private denoiserExt: AIDenoiserExtension | null = null;
@@ -268,6 +271,7 @@ export class AgoraVoiceEngine {
     if (plan.action === 'fallback-default') {
       audioEngine.setOutputDevice('default');
     }
+    await this.recheckSystemAudio();
   }
 
   /**
@@ -958,7 +962,7 @@ export class AgoraVoiceEngine {
       await this.setMuted(audioEngine.getIsMuted());
     }
     if (audioEngine.getExternalDeviceId()) {
-      await this.ensureExternalPublishedExclusive();
+      await this.ensureExternalPublishedExclusive(true);
     }
     console.log(
       '[AgoraRTC] published createMicrophoneAudioTrack',
@@ -1101,7 +1105,8 @@ export class AgoraVoiceEngine {
     return this.publishGate.run(() => this.ensureExternalPublishedExclusive());
   }
 
-  private async ensureExternalPublishedExclusive(): Promise<boolean> {
+  /** `report` tells the app about a system audio failure the caller will not handle. */
+  private async ensureExternalPublishedExclusive(report = false): Promise<boolean> {
     if (!this.client || !this.isJoined || !this.isSpeaker) return false;
     const deviceId = audioEngine.getExternalDeviceId();
     const mode = extrasCaptureModeFor({
@@ -1146,11 +1151,25 @@ export class AgoraVoiceEngine {
         this.setExternalSendVolume(audioEngine.getExternalMuted() ? 0 : audioEngine.getExternalVolume());
         audioEngine.adoptExternalTrack(track.getMediaStreamTrack());
       } else {
+        if (!await audioEngine.canCaptureSystemAudio()) {
+          this.failSystemAudio('echo', report);
+          return false;
+        }
         await this.ensureRunningContext();
+        if (audioEngine.lastExternalCapture !== 'system' || !audioEngine.isExternalActive()) {
+          if (!await audioEngine.startExternal(deviceId)) {
+            this.failSystemAudio('failed', report);
+            return false;
+          }
+        }
         const media = audioEngine.getExternalMediaTrack();
-        if (!media) return false;
+        if (!media) {
+          this.failSystemAudio('failed', report);
+          return false;
+        }
+        // The SDK mutes and stops what it is given; a clone keeps the capture intact.
         this.externalTrack = AgoraRTC.createCustomAudioTrack({
-          mediaStreamTrack: media,
+          mediaStreamTrack: media.clone(),
           encoderConfig: profile.encoderConfig,
         });
         this.externalIsCustom = true;
@@ -1167,9 +1186,35 @@ export class AgoraVoiceEngine {
       this.closeExternalTrack();
       if (mode === 'agora-mic') {
         await audioEngine.startExternal(deviceId);
+      } else {
+        this.failSystemAudio('failed', report);
       }
       return false;
     }
+  }
+
+  private failSystemAudio(reason: SystemAudioProblem, report: boolean): void {
+    audioEngine.releaseExternal();
+    audioEngine.setExternalDeviceId('');
+    if (report) this.onSystemAudioProblemCallbacks.forEach((cb) => cb(reason));
+  }
+
+  public onSystemAudioProblem(cb: (reason: SystemAudioProblem) => void): () => void {
+    this.onSystemAudioProblemCallbacks.push(cb);
+    return () => {
+      this.onSystemAudioProblemCallbacks = this.onSystemAudioProblemCallbacks.filter((entry) => entry !== cb);
+    };
+  }
+
+  /** Re-check the echo guard after the output device changed. */
+  public recheckSystemAudio(): Promise<void> {
+    return this.publishGate.run(async () => {
+      if (audioEngine.getExternalDeviceId() !== SYSTEM_AUDIO_DEVICE_ID) return;
+      if (!this.externalTrack && !audioEngine.isExternalActive()) return;
+      if (await audioEngine.canCaptureSystemAudio()) return;
+      await this.unpublishExternal();
+      this.failSystemAudio('echo', true);
+    });
   }
 
   private async logPublishStats(kind: 'external' | 'pads'): Promise<void> {

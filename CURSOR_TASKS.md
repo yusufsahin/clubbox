@@ -10,7 +10,7 @@ Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. 
 
 - [x] 32.1 — microphone reliability
 - [x] 32.2 — separate external and pad tracks
-- [ ] 32.3 — Windows system audio
+- [x] 32.3 — Windows system audio
 - [ ] 32.4 — voice effects
 - [ ] 32.5 — music setup wizard
 - [ ] 32.6 — persistence and upload
@@ -1269,6 +1269,15 @@ d. The echo guard compares against the literal "default". Resolve the default ou
    groupId/label before calling systemAudioCaptureAllowed. Block if it cannot be resolved. Keep that function's id
    comparison unchanged.
 ```
+
+Measured 2026-12-29 in the real app (Electron 44, win32, sandbox profile), `getDisplayMedia({ audio: true, video: true })`:
+- **a. Not reproduced — skipped.** The permission request handler receives `"media"` (mediaTypes `[]`), which it
+  already allows. `"display-capture"` is never requested, and capture works without allowing it.
+- **b. Reproduced — fixed.** Main: `TypeError: Video was requested, but no video stream was provided`
+  (electron/main.cjs:242). Renderer: `AbortError: Invalid capture constraints`. With a screen source added, capture
+  works and the audio track stays live after the video track is stopped.
+- Also seen: loopback defaults to echoCancellation/noiseSuppression/autoGainControl on, mono. The renderer now asks
+  for the same unprocessed stereo constraints as a cable input.
 
 ### Task 32.4 — Voice effects
 
