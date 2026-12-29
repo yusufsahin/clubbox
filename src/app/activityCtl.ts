@@ -328,6 +328,7 @@ export function pausePolls(this: ClubboxApp) : void {
     this.pollsPaused = true;
     this.stopActivityRefresh();
     this.stopChatPolling();
+    this.stopInviteSnapshotPolling();
     roomSync.pause();
     // 26.2: pause PubNub only when not in a room (in-room long-poll stays up).
     if (!this.currentChannel) {
@@ -351,6 +352,7 @@ export function resumePolls(this: ClubboxApp) : void {
     if (!this.currentChannel) return;
     const channelId = this.channelApiId(this.currentChannel);
     this.syncChatPolling();
+    this.syncInviteSnapshotPolling();
     if (!roomSync.resume()) roomSync.start(channelId);
   }
 

@@ -215,6 +215,8 @@ export const en = {
   invitedToSpeakBody: 'Accept to join the stage. Your microphone stays muted until you unmute it.',
   notNow: 'Not now',
   accept: 'Accept',
+  acceptInvite: 'Accept invite',
+  acceptInviteTitle: 'Accept the speaker invite and join the stage',
   studioTagline: 'Desktop Audio Studio',
   navigation: 'Navigation',
   liveStage: 'Live Stage',

@@ -72,3 +72,43 @@ test('PubNub auth recovery keeps the room token and does not switch to the me to
   assert.notEqual(last?.token, 'account_pubnub_token');
   coordinator.stop();
 });
+
+test('PubNub auth recovery applies the rejoined invite flag', async () => {
+  const transport = new FakeTransport();
+  const hub = new FakePubNub();
+  const client = new ClubhouseApiClient({
+    useSandbox: false,
+    webSession: true,
+    userId: 42,
+    transport,
+  });
+  const coordinator = new RealtimeRoomCoordinator({
+    client,
+    hub,
+    myUserId: 42,
+  });
+  transport.setFixture('join_channel', {
+    success: true,
+    channel: 'abc123',
+    topic: 'Test',
+    token: 'agora_rtc_token_fixture',
+    pubnub_token: 'fresh_room_pubnub_token',
+    pubnub_origin: 'clubhouse.pubnubapi.com',
+    users: [{
+      user_id: 42,
+      name: 'Me',
+      username: 'me',
+      is_speaker: false,
+      is_invited_as_speaker: true,
+    }],
+    num_speakers: 0,
+    num_all: 1,
+  });
+  await coordinator.enter(room('room_pubnub_token'));
+  hub.simulateAuthFailureOnce();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const mine = coordinator.channel?.users.find((user) => user.user_id === 42);
+  assert.equal(mine?.is_invited_to_speak, true);
+  coordinator.stop();
+});
+
