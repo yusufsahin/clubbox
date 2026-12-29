@@ -1,16 +1,36 @@
 /** Which local Agora tracks to publish. Mic stays on the SDK capture path. */
 
-export function agoraPublishTracks<T>(mic: T | null, extras: T | null): T[] {
-  const tracks: T[] = [];
-  if (mic) tracks.push(mic);
-  if (extras) tracks.push(extras);
-  return tracks;
+export function agoraPublishTracks<T>(mic: T | null, ...extras: Array<T | null>): T[] {
+  return [mic, ...extras].filter((track): track is T => !!track);
 }
 
 export type ExtrasCaptureMode = 'agora-mic' | 'custom-dest' | 'none';
 
-/** Sentinel device id when extras are soundboard-only (no external/system device). */
-export const PADS_EXTRAS_DEVICE_ID = '__pads__';
+/** How long the pads track stays published after the last sound ended. */
+export const PADS_IDLE_MS = 60_000;
+/** Longest a pad waits for its track before playing anyway. */
+export const PAD_PUBLISH_WAIT_MS = 1500;
+
+/** The pads track is independent of any external device. */
+export function padsTrackAllowed(input: { isSpeaker: boolean; padsLoaded: boolean }): boolean {
+  return input.isSpeaker && input.padsLoaded;
+}
+
+export type SendLevel = { volume: number; muted: boolean };
+
+/** SDK volume (0–100) and mute for a linear send gain. */
+export function sendLevelFor(gain: number): SendLevel {
+  const volume = Math.max(0, Math.min(100, Math.round(gain * 100)));
+  return { volume, muted: volume <= 0 };
+}
+
+/** Only the SDK calls needed to move from `prev` to `next`. */
+export function sendLevelChanges(prev: SendLevel | null, next: SendLevel): Partial<SendLevel> {
+  const changes: Partial<SendLevel> = {};
+  if (!prev || prev.volume !== next.volume) changes.volume = next.volume;
+  if ((prev?.muted ?? false) !== next.muted) changes.muted = next.muted;
+  return changes;
+}
 
 /**
  * Decide how to capture the extras (non-mic) Agora track.
@@ -33,16 +53,41 @@ export function extrasCaptureModeFor(input: {
 /**
  * Whether the published voice should be the raw SDK mic or a processed custom track (G-20).
  * When custom tracks do not send (G-21 false), always stay on the raw mic.
+ * null (not measured) tries the processed track so it can be measured.
  */
 export function voicePublishPlan(input: {
   effect: string;
   musicMode: boolean;
-  customTrackSends: boolean;
+  customTrackSends: boolean | null;
 }): 'raw-mic' | 'processed-custom' {
   void input.musicMode;
-  if (!input.customTrackSends) return 'raw-mic';
+  if (input.customTrackSends === false) return 'raw-mic';
   if (!input.effect || input.effect === 'none') return 'raw-mic';
   return 'processed-custom';
+}
+
+export const VOICE_PROBE_SAMPLE_MS = 500;
+/** SDK getVolumeLevel is (dBFS + 100) / 100; Agora calls > 0.6 speaking. */
+export const VOICE_PROBE_SPEAKING_LEVEL = 0.6;
+/** 4 s of speech without a send signal. SDK bitrate lags about 2 s. */
+export const VOICE_PROBE_MAX_SAMPLES = 8;
+
+export type VoiceProbe = { misses: number; verdict: boolean | null };
+
+/** Judge one sample of the processed track. Only unmuted speech counts. */
+export function stepVoiceProbe(probe: VoiceProbe, sample: {
+  muted: boolean;
+  micLevel: number;
+  processedLevel: number;
+  sendBitrate: number;
+  sendVolumeLevel: number;
+}): VoiceProbe {
+  if (probe.verdict !== null || sample.muted || sample.micLevel <= VOICE_PROBE_SPEAKING_LEVEL) return probe;
+  if (sample.sendBitrate > 0 && sample.sendVolumeLevel > 0 && sample.processedLevel > 0) {
+    return { misses: probe.misses, verdict: true };
+  }
+  const misses = probe.misses + 1;
+  return { misses, verdict: misses >= VOICE_PROBE_MAX_SAMPLES ? false : null };
 }
 
 export type AgoraCaptureProfile = {

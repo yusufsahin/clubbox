@@ -33,7 +33,8 @@ function latestByEndpoint(records) {
   const map = new Map();
   for (const record of records) {
     const endpoint = String(record.endpoint || '');
-    if (!endpoint) continue;
+    // Incoming PubNub events share names with API routes but are not calls.
+    if (!endpoint || record.kind === 'pubnub-unknown') continue;
     map.set(endpoint, record);
   }
   return map;

@@ -4,7 +4,19 @@ Each task below is a self-contained prompt. Paste one task at a time into Cursor
 
 _Last reviewed: 2026-11-29 (code re-baseline, see "Re-baseline 2026-11-29" below). “Uygulandı” means the code is in the tree. “Canlı doğrulandı” means it was exercised against the official Clubhouse web session._
 
-### Next run (owner instruction, 2026-11-29 #9)
+### Next run (owner instruction, 2026-12-29 #14)
+
+Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. Run in this order, one commit per task:
+
+- [x] 32.1 — microphone reliability
+- [x] 32.2 — separate external and pad tracks
+- [x] 32.3 — Windows system audio
+- [x] 32.4 — voice effects
+- [x] 32.5 — music setup wizard
+- [x] 32.6 — persistence and upload
+- [x] 32.7 — live check steps, then **STOP** (owner runs them)
+
+### Previous run (owner instruction, 2026-11-29 #9)
 
 Re-baselined against the code on 2026-11-29. Read "Re-baseline 2026-11-29" first; do not re-investigate what it lists as verified. Run in this order:
 Owner direction (2026-11-29): Clubbox is a **broadcast studio for Clubhouse**, not a full Clubhouse client. Focus on
@@ -35,7 +47,33 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-11-29 #13)
+### Last autonomous run (2026-12-29 #16)
+
+- Done: live `set_channel_title` and `new_channel_reaction` events (Q-RT-1); shared-device warning instead of a block in the setup wizard (Q-32.5). `api:triage` → NO NEW FAILURES.
+- Tests: `npm test` green (unit 56 + 358, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; e2e 20 passed.
+- Blocked: none. Still waiting for the owner's LIVE-CHECK §6 (A1–A8). Parked: 28 / 30 / 23.5 / ST-9.
+- Questions for the owner: earlier Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+
+### Previous autonomous run (2026-12-29 #15)
+
+- Done: no open tasks in the Active order. `api:triage` on the 2026-12-15 … 12-29 log:
+  - `join_channel` 429 (2×, each followed ~200 ms later by a second, successful join): a repeated join for the same room is now ignored while one is in flight (2abdc51).
+  - `pubnub_status` 403 (16×, 12-24 … 12-29): already fixed by cd1f4ee (production PubNub keys); regression test added.
+  - Triage table no longer reports stale pending failures or incoming PubNub events as failed API calls (8624758).
+  - `become_speaker` and `audience_reply` → observed. Three new unhandled PubNub events recorded in `docs/api/realtime.md`.
+- Tests: `npm test` green (unit 56 + 350, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green.
+- Blocked: none. Still waiting for the owner's LIVE-CHECK §6 (A1–A8). Parked: 28 / 30 / 23.5 / ST-9.
+- Questions for the owner: Q-32.5, Q-RT-1; earlier Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+
+### Previous autonomous run (2026-12-29 #14)
+
+- Done: **32.1–32.7** on `fix/audio-phase-32` (not pushed). Stopped after 32.7; the owner runs `docs/product/LIVE-CHECK.md` §6 (A1–A8).
+- Tests: `npm test` green (unit 56 + 344, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; e2e 18 passed.
+- Skipped: 32.3a — did not reproduce (Electron asks for `"media"`, which is already allowed).
+- Blocked: none.
+- Questions for the owner: Q-32.5 (groupId matching for headsets).
+
+### Previous autonomous run (2026-11-29 #13)
 
 - Stopped: Next-run all [x]; `api:triage` → NO NEW FAILURES; Active order empty. Parked only (28 / 30 / 23.5 / ST-9).
 - Owner gates anything further: unpark a phase, answer Q-25.2 / Q-24.2 / Q-26.2 / Q-19, or run live AI NS / LIVE-CHECK M*/S*.
@@ -139,6 +177,8 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Questions for the owner
 
+- **Q-RT-1 (2026-12-29) — unhandled live PubNub events.** The log shows `set_channel_title` (4×), `new_channel_reaction` (9×) and `update_user_capabilities` (1×), listed in `docs/api/realtime.md`. The log keeps key names only, so value types are unknown. Should a later task apply live title changes and reactions? Answered 2026-12-29: **add both** — done.
+- **Q-32.5 (2026-12-29) — groupId matching for unknown devices.** The wizard blocks an external input and speakers that share a groupId when neither has a known cable label. That also blocks a USB interface or headset used as both External and speakers. Keep blocking, or only warn for those? Answered 2026-12-29: **warn and allow Apply** — done.
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
 - **Q-24.2 (2026-11-29) — network drop BDD?** `room_listener.feature` has no "network drop reconnects" scenario. 24.2 covered `planConnectionDrop` in unit tests. Add the BDD scenario, or keep unit-only?
 - **Q-26.2 (2026-11-29) — PubNub 403 BDD?** `room_realtime.feature` has no auth-recovery scenario. 26.2 covered 403/400/pause in `pubnubClient.test.cjs`; `FakePubNub.simulateAuthFailureOnce` is ready. Add a BDD scenario, or keep unit-only?
@@ -158,6 +198,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 
 | Order | Task | Status |
 | --- | --- | --- |
+| 00 | **Phase 32 Microphone, music and audio setup** — mic reliability, separate external/pad tracks, system audio, voice effects, setup wizard, persistence, live check | 32.1–32.7 Uygulandı (32.3a skipped: not reproduced); owner live check A1–A8 pending |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
 | 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |
 | 0c | **Phase 25 State truth + voice diagnostics** | 25.1–25.4 Uygulandı |
@@ -167,7 +208,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | — | **Phase 31 Mobile API transport (Clubdeck path)** | **Won't (2026-11-29)** — mobile sign-in is reCAPTCHA-gated; code never delivered without a valid `rc_token`; faking it is forbidden |
 | 1 | **0.7 Review fixes (2026-10-11 #2)** — navigation guard, packaged recorder, clip worklet path, auto-armed clip buffer, 429/visibility, CORS proxy token leak | Uygulandı |
 | 1b | **0.8 Followers / following / friends lists** — bundle scan + labeled UI hunt; live UI uses only counts + mutual lists | Uygulandı for counts, mutual names, and chat people. The public web bundle does not contain get_followers, get_following, or get_online_friends. get_friend_zone_match and get_social_club_members are in-bundle and not called. The labeled click-through still needs a signed-in session. |
-| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done. **Active order (2026-11-29, studio focus):** complete through 24.7. Parked: Phase 28, Phase 30, 23.5, ST-9. |
+| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done; 24.1–24.7 done. **Active order (2026-12-29):** 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7 done; STOPPED until the owner runs LIVE-CHECK §6. Parked: Phase 28, Phase 30, 23.5, ST-9. |
 | — | **10.1** / **10.2** / **10.4** / **10.5** / **11.0** / **11.8 (warn)** | Uygulandı |
 | 1c | **0.9 / 12.2 Verified by use** — request log + in-app triage (no recorder) | Uygulandı. Verified by use: endpoints the owner exercises become `observed` via userData `api-log` + startup triage / `npm run api:triage` (list grows with normal use). |
 | 2 | **0.6 Community Guidelines risk** — hidden reCAPTCHA sign-in, polling, recording, distribution | Uygulandı (code). Sign-in is a visible clubhouse.com window, polling pauses when the window is hidden, recording is opt-in, and there is no publish config. A public release is still your decision. |
@@ -1183,4 +1224,147 @@ Re-use the UI specs of Phase 30 (30.1 topics, 30.2 block/unblock/report, 30.3 ev
 edit), but bound to the mobile routes from 31.2 instead of community web routes. Followers/following lists
 (get_followers, get_following) only for the signed-in user's own profile and only on click (no bulk crawling of
 other users — PRD "Won't do" about scraping still applies). Same acceptance as Phase 30, evidence 'mobile'.
+```
+
+## Phase 32 — Microphone, music and audio setup (owner instruction, 2026-12-29)
+
+```text
+Branch fix/audio-phase-32. Order 32.1 → 32.7.
+- Write failing tests first, then fix. Do not edit features/*.feature.
+- Existing BDD steps for external audio only check flags in the test world. Test the real AgoraVoiceEngine /
+  AudioEngine with fakes.
+- Extend the fake SDK in tests/roomMic.test.ts: setVolume, track-ended, setEnabled(false) stops capture,
+  createCustomAudioTrack, unpublish. Put 32.2–32.4 tests in tests/broadcastTracks.test.ts.
+- npm test, npx tsc --noEmit, npm run lint, npm run build. If UI changed, also npm run test:e2e.
+- One commit per task: "32.x: <summary>". Do not push. All UI strings in src/i18n/en.ts and tr.ts.
+```
+
+### Task 32.1 — Microphone reliability
+
+```text
+Files: src/audio/agoraVoice.ts, src/audio/audioEngine.ts, src/app/studioCtl.ts, src/app/clubboxApp.ts
+1. Mic level never reaches the room: setMicVolume only changes the local micGain. Add agoraVoice.setMicSendVolume()
+   and apply it on publish, device switch and slider input. After setVolume, the SDK's getMediaStreamTrack() returns
+   the post-gain track. So call setVolume before adoptMicrophoneTrack, and use local gain 1 for an externally owned
+   mic (0 when muted). Never apply gain twice, including on the processed-voice path.
+2. ensurePublished returns true for a dead track. Listen to "track-ended", invalidate the track and republish. Do not
+   rely on readyState: the setVolume output track always looks live.
+3. Unplugging the default mic is missed, because activeMicDeviceId is "default" but the event carries the real device
+   id. Recover to the default mic through the track-ended path and keep the mute state.
+4. If the music-mode republish fails, the mic is lost while the UI shows it live. Retry once with the previous
+   profile. If that fails, mute, show micStageFailed and re-render the cockpit. Do not report it as an API error.
+5. republish can close a track that is still being published, or share an in-flight publish with the old profile.
+   Serialize publish, republish, demote and device switch with ExclusiveAsync. Use a gate separate from sessionGate
+   and never re-enter the same gate (deadlock).
+6. setMusicMode opens the mic for listeners. Only restart the local mic if it is already live.
+7. demoteToAudience must also call audioEngine.stopMicrophone() and releaseExternal().
+8. When a mic switch in Settings fails: show a toast, restore the select and the saved preference to the device in
+   use, and adopt the track the SDK reopened.
+```
+
+### Task 32.2 — Separate external and pad tracks
+
+```text
+Files: src/audio/agoraVoice.ts, agoraPublishPlan.ts, audioEngine.ts, src/app/clubboxApp.ts, studioCtl.ts
+Bugs: pads never reach the room while a cable is selected; the 60 s timer unpublishes pads that are still playing;
+the start of the first pad is lost while the track publishes; toggling music mode drops a playing pad.
+1. Replace extrasAudioTrack with independent externalTrack and padsTrack. The SDK mixes multiple published audio
+   tracks. extrasDest carries the soundpad only.
+2. External mute, volume and ducking affect externalTrack only, applied once.
+3. Start the 60 s pad timer only when activeVoices is empty.
+4. Use one pad-play helper for clicks, hotkeys and global shortcuts: publish first (wait at most 1.5 s), then play.
+   If publishing fails, play locally.
+5. Keep or restore padsTrack across a music-mode change.
+6. getSendStats reports external and pads separately and reads track.muted. Only a real custom track may set
+   customTrackSends (today a cable mic track sets it too).
+7. Call setVolume / setMuted only when the value changes, not every animation frame.
+```
+
+### Task 32.3 — Windows system audio
+
+```text
+Files: electron/main.cjs, src/audio/audioEngine.ts, agoraVoice.ts, externalDuck.ts, src/app/clubboxApp.ts
+Items a and b were found by reading the code but not run. Reproduce them in real Electron first and record the
+actual error in CURSOR_TASKS.md. If one does not reproduce, skip that fix and say so.
+a. The permission request handler rejects "display-capture". Allow it for the main window on win32 only.
+b. The renderer requests video but the handler returns only { audio: 'loopback' }; Electron can reject with "Video
+   was requested, but no video stream was provided". Return a screen source too, and stop the video track
+   immediately in the renderer.
+c. In a room, startExternal is never called for system audio, and refreshExtrasDestination(true) does not reconnect
+   the external source, so a silent track is published. Start capture when it is missing, and publish the loopback
+   track directly with createCustomAudioTrack. On failure show a toast and never show it as live.
+d. The echo guard compares against the literal "default". Resolve the default output to the real device by
+   groupId/label before calling systemAudioCaptureAllowed. Block if it cannot be resolved. Keep that function's id
+   comparison unchanged.
+```
+
+Measured 2026-12-29 in the real app (Electron 44, win32, sandbox profile), `getDisplayMedia({ audio: true, video: true })`:
+- **a. Not reproduced — skipped.** The permission request handler receives `"media"` (mediaTypes `[]`), which it
+  already allows. `"display-capture"` is never requested, and capture works without allowing it.
+- **b. Reproduced — fixed.** Main: `TypeError: Video was requested, but no video stream was provided`
+  (electron/main.cjs:242). Renderer: `AbortError: Invalid capture constraints`. With a screen source added, capture
+  works and the audio track stays live after the video track is stopped.
+- Also seen: loopback defaults to echoCancellation/noiseSuppression/autoGainControl on, mono. The renderer now asks
+  for the same unprocessed stereo constraints as a cable input.
+
+### Task 32.4 — Voice effects
+
+```text
+Files: src/audio/agoraVoice.ts, audioEngine.ts, agoraPublishPlan.ts
+1. localAudioTrack.setEnabled(false) stops mic capture in the SDK, which starves the effect chain. Unpublish the raw
+   track but keep it open, then publish the processed track. On error, publish the raw track again. Keep the mute
+   state both ways.
+2. Call syncVoiceEffectPublish after the first publish, so a saved effect works on join.
+3. If customTrackSends is unmeasured, try the processed track and measure it while the user is unmuted and speaking.
+   Fall back to raw if it sends nothing. Silence from a muted or quiet user is not a failure.
+4. Rebuild voiceDest when its track has ended.
+```
+
+### Task 32.5 — Music setup wizard
+
+```text
+Files: src/audio/audioSetupWizard.ts, src/ui/components/audioSetupWizard.ts, src/app/clubboxApp.ts, src/i18n/en.ts, tr.ts
+1. The loop guard compares an output id with an input id, but CABLE Input and CABLE Output have different ids. Match
+   by groupId and cable label, and resolve the system default to the real device. Two "default" ids must not count
+   as a match by themselves.
+2. Setup 2 (mixer as mic) must offer music mode; otherwise AEC/ANS/AGC damage the music.
+3. The cable check gives false passes. Open the draft device briefly with externalInputConstraints, measure level
+   for 3 s and read its real getSettings(), then close it. If the device is already live, use its live level instead
+   of opening it again. The send path passes only when sendBitrate > 0; outside a room show "will be tested in a
+   room". Replace the "local tone" text with "play music into the cable".
+4. Apply always reports success. Make setExternalAudioDevice and switchMicDevice results visible to applyAudioSetup.
+   On failure keep the wizard open and name the device. Skip setDevice when the mic did not change. Route music
+   changes through musicModeChain.
+5. Add System audio to the external list; today the wizard shows "Off" but applies system audio.
+```
+
+Note 2026-12-29: on this machine Windows reports the same groupId for CABLE Output and the Realtek speakers. A known
+cable label therefore decides first. When neither device has a known cable label, a shared groupId only warns (Q-32.5).
+
+### Task 32.6 — Persistence and upload
+
+```text
+Files: src/audio/audioPrefs.ts, src/app/studioCtl.ts, src/app/clubboxApp.ts
+1. Owner decision 2026-12-29: music mode is remembered after restart. Persist musicMode and soundpadVolume.
+   Restoring music mode must not open the mic. Show the headphones warning when going on stage with music mode on.
+2. Sound upload failures are silent. Catch them and show a clear toast. Use 🎵 instead of ⚠️ on success, and reset
+   the input so the same file can be chosen again.
+```
+
+Also fixed 2026-12-29: toast text was white on white in the light theme (pre-existing), and the sounds panel still
+described the old shared extras track.
+
+### Task 32.7 — Live check, then STOP
+
+```text
+Add these steps to the live-check document under docs/ for the owner to run while listening on a second device.
+Do not join rooms or mark results yourself.
+1. Mic slider at 20% and 100% is clearly different.
+2. Toggling music mode keeps audio and mute state.
+3. Pads are heard while VB-Cable music plays, and a 90 s pad is not cut off.
+4. Music mute does not silence pads or the mic.
+5. System audio is heard without room echo.
+6. Unplugging a USB mic recovers on the default mic within 2 s.
+7. A voice effect is heard in the room.
+8. The wizard blocks speakers set to CABLE Input.
 ```

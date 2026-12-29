@@ -18,6 +18,7 @@ import { safeUrl } from '../ui/html.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
 import { electronAPI } from './electronApi.ts';
 import { recordingFilename } from './recordingFilename.ts';
+import { warnMusicHeadphones } from './studioCtl.ts';
 import { popView } from './viewStack.ts';
 
 const CHAT_POLL_MS = 15_000;
@@ -228,7 +229,8 @@ export async function runAgoraRoleSync(this: ClubboxApp) : Promise<void> {
           if (wantSpeaker) {
             const ok = await agoraVoice.promoteToSpeaker();
             this.audioConnected = ok;
-            if (!ok) this.showToast(t('micStageFailed'), '🔇');
+            if (ok) warnMusicHeadphones(this);
+            else this.showToast(t('micStageFailed'), '🔇');
           } else {
             await agoraVoice.demoteToAudience();
             audioEngine.releaseExternal();
@@ -380,6 +382,7 @@ export async function acceptSpeakerInvite(this: ClubboxApp, options: { live?: bo
         }
       }
       this.showToast(t('onStage'), '🎙️');
+      warnMusicHeadphones(this);
     } catch (err) {
       this.reportApiError(err);
       if (acceptBtn) acceptBtn.disabled = false;
@@ -459,6 +462,19 @@ export async function renameRoom(this: ClubboxApp): Promise<void> {
     } catch (err) {
       this.reportApiError(err);
     }
+  }
+
+/** A host renamed the room. Only the title surfaces re-render, so a chat draft survives. */
+export function applyLiveRoomTitle(app: ClubboxApp, title: string): void {
+    if (!app.currentChannel || app.currentChannel.topic === title) return;
+    app.currentChannel.topic = title;
+    app.renderTopBar();
+    app.renderCockpit({ onlyIfChanged: true });
+  }
+
+export function showLiveReaction(app: ClubboxApp, emoji: string, target: string, fromName: string): void {
+    const from = fromName || t('liveReactionSomeone');
+    app.showToast(target ? t('liveReactionTo', { from, target }) : t('liveReaction', { from }), emoji);
   }
 
 export async function sendReaction(this: ClubboxApp, emoji: string | undefined): Promise<void> {
@@ -754,10 +770,13 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       await this.leaveRoom({ silent: true });
     }
 
+    // A parallel join_channel for the same room gets a 429, and the stale one then leaves the room.
+    if (!preset && this.joinInFlight && this.joiningChannelId === channelId) return;
     const begun = beginJoin(this.roomSession);
     this.roomSession = begun.session;
     const generation = begun.generation;
     this.joinInFlight = true;
+    this.joiningChannelId = channelId;
 
     try {
       const joined = preset ?? await clubhouseClient.joinChannel(channelId);
@@ -859,6 +878,9 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       if (this.isMeSpeaker() && agoraVoice.getIsJoined()) {
         if (!agoraVoice.getIsSpeaker()) this.syncAgoraRole();
         else if (!await agoraVoice.ensurePublished(audioEngine.getIsMusicMode())) reportMicFailure(this);
+        else warnMusicHeadphones(this);
+      } else if (this.isMeSpeaker() && clubhouseClient.getConfig().useSandbox) {
+        warnMusicHeadphones(this);
       }
       this.renderCockpit();
       this.renderStage();

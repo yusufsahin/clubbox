@@ -5,6 +5,7 @@ import {
   DEFAULT_DUCK_DB,
   initialDuckState,
   stepDuckEnvelope,
+  systemAudioAllowedFor,
   VOICE_DUCK_THRESHOLD,
   type DuckEnvelopeState,
 } from './externalDuck';
@@ -37,7 +38,7 @@ export class AudioEngine {
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private broadcastDest: MediaStreamAudioDestinationNode | null = null;
-  /** Soundpad + external only — published as the second Agora track (not the mic). */
+  /** Soundpad only — published as its own Agora track. */
   private extrasDest: MediaStreamAudioDestinationNode | null = null;
   /** Mic (+ voice effect) only — for Agora processed-custom publish (G-20). */
   private voiceDest: MediaStreamAudioDestinationNode | null = null;
@@ -48,6 +49,7 @@ export class AudioEngine {
   private externalGain: GainNode | null = null;
   private externalAnalyser: AnalyserNode | null = null;
   private externalDeviceId = '';
+  private externalCapturedId = '';
   private externalVolume = 0.8;
   private externalMuted = false;
   private externalMonitor = false;
@@ -58,6 +60,8 @@ export class AudioEngine {
   private externalOwnedExternally = false;
   /** Agora extras send (0–1). Set by AgoraVoiceEngine. */
   public onExternalSendLevel: ((gain: number) => void) | null = null;
+  /** True when the first sound starts, false when the last one ends. */
+  public onSoundsActive: ((active: boolean) => void) | null = null;
   /** Last constraints / capture mode used for the external channel (tests / diagnostics). */
   public lastExternalConstraints: MediaTrackConstraints | null = null;
   public lastExternalCapture: 'device' | 'system' | null = null;
@@ -183,9 +187,12 @@ export class AudioEngine {
   }
 
   public ensureMicrophone(): Promise<boolean> {
-    const live = this.micStream?.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
-    if (live) return Promise.resolve(true);
+    if (this.isMicrophoneLive()) return Promise.resolve(true);
     return this.startMicrophone();
+  }
+
+  public isMicrophoneLive(): boolean {
+    return this.micStream?.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
   }
 
   private trackMicrophoneStart(run: Promise<boolean>): Promise<boolean> {
@@ -269,7 +276,7 @@ export class AudioEngine {
       this.micSource = ctx.createMediaStreamSource(this.micStream);
 
       this.micGain = ctx.createGain();
-      this.micGain.gain.value = this.isMuted ? 0 : this.micVolume;
+      this.micGain.gain.value = this.localMicGain();
       this.micSource.connect(this.micGain);
 
       this.monitorGain = ctx.createGain();
@@ -304,7 +311,7 @@ export class AudioEngine {
       const now = this.ctx.currentTime;
       this.micGain.gain.cancelScheduledValues(now);
       this.micGain.gain.setValueAtTime(this.micGain.gain.value, now);
-      this.micGain.gain.setTargetAtTime(this.isMuted ? 0 : this.micVolume, now, 0.015);
+      this.micGain.gain.setTargetAtTime(this.localMicGain(), now, 0.015);
     }
     return this.isMuted;
   }
@@ -333,7 +340,7 @@ export class AudioEngine {
     this.micStream = new MediaStream([track]);
     this.micSource = ctx.createMediaStreamSource(this.micStream);
     this.micGain = ctx.createGain();
-    this.micGain.gain.value = this.isMuted ? 0 : this.micVolume;
+    this.micGain.gain.value = this.localMicGain();
     this.micSource.connect(this.micGain);
     this.monitorGain = ctx.createGain();
     this.monitorGain.gain.value = 1;
@@ -357,7 +364,7 @@ export class AudioEngine {
     this.isMusicMode = enabled;
     // Agora owns the live mic — republish applies the new encoder/AEC. A second
     // getUserMedia here steals the device and leaves speech processing on the wire.
-    if (!this.micOwnedExternally) {
+    if (!this.micOwnedExternally && (this.isMicrophoneLive() || this.micStartPromise)) {
       await this.restartMicrophone();
     }
     return this.isMusicMode;
@@ -399,10 +406,7 @@ export class AudioEngine {
     return track;
   }
 
-  /**
-   * Soundboard + VB-Cable / system audio, without the mic. Agora keeps
-   * createMicrophoneAudioTrack for voice and publishes this as a second track.
-   */
+  /** Soundboard only. Agora publishes this beside the mic and external tracks. */
   public getBroadcastExtrasTrack(): MediaStreamTrack | null {
     this.initContextIfNeeded();
     this.refreshExtrasDestination();
@@ -414,13 +418,18 @@ export class AudioEngine {
   /** Processed mic (voice effect applied) for Agora custom-track publish. */
   public getProcessedVoiceTrack(): MediaStreamTrack | null {
     this.initContextIfNeeded();
-    if (!this.voiceDest && this.ctx) {
+    if (!this.voiceDestIsLive() && this.ctx) {
       this.voiceDest = this.ctx.createMediaStreamDestination();
       if (this.micGain) this.wireMicEffects();
     }
     const track = this.voiceDest?.stream.getAudioTracks()[0] ?? null;
     if (track && !track.enabled) track.enabled = true;
     return track;
+  }
+
+  /** The SDK stops this track when it closes the custom track built on it. */
+  private voiceDestIsLive(): boolean {
+    return this.voiceDest?.stream.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
   }
 
   /** Raw getUserMedia mic track for Agora publish (clone before handing to SDK). */
@@ -448,7 +457,7 @@ export class AudioEngine {
     if (this.soundpadGain) {
       this.soundpadGain.connect(this.broadcastDest);
     }
-    this.refreshExtrasDestination(true);
+    this.refreshExtrasDestination();
     if (this.micGain) this.wireMicEffects();
     if (this.externalSource) this.wireExternalGraph();
     console.log('[Clubbox] broadcast destination refreshed');
@@ -465,7 +474,6 @@ export class AudioEngine {
     }
     this.extrasDest = this.ctx.createMediaStreamDestination();
     this.soundpadGain?.connect(this.extrasDest);
-    if (this.externalSource && !force) this.wireExternalGraph();
   }
 
   public addRemoteTrack(uid: string | number, track: MediaStreamTrack): void {
@@ -513,7 +521,13 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     this.micGain.gain.cancelScheduledValues(now);
     this.micGain.gain.setValueAtTime(this.micGain.gain.value, now);
-    this.micGain.gain.setTargetAtTime(this.micVolume, now, 0.015);
+    this.micGain.gain.setTargetAtTime(this.localMicGain(), now, 0.015);
+  }
+
+  /** An adopted Agora track already carries the mic volume (ILocalAudioTrack.setVolume). */
+  private localMicGain(): number {
+    if (this.isMuted) return 0;
+    return this.micOwnedExternally ? 1 : this.micVolume;
   }
 
   public getMicVolume(): number {
@@ -668,7 +682,7 @@ export class AudioEngine {
     this.broadcastEffect.output.connect(this.analyser);
     this.broadcastEffect.output.connect(this.broadcastDest);
     this.broadcastEffect.output.connect(this.recordMix);
-    if (!this.voiceDest) this.voiceDest = this.ctx.createMediaStreamDestination();
+    if (!this.voiceDest || !this.voiceDestIsLive()) this.voiceDest = this.ctx.createMediaStreamDestination();
     this.broadcastEffect.output.connect(this.voiceDest);
 
     this.micGain.connect(this.monitorEffect.input);
@@ -842,19 +856,26 @@ export class AudioEngine {
     this.applyExternalGain();
   }
 
-  private applyExternalGain(): void {
+  /** External level after mute and ducking. */
+  public getExternalSendLevel(): number {
     const plan = planExternalRouting({
       active: !!this.externalStream || !!this.externalSource,
       muted: this.externalMuted,
       monitor: this.externalMonitor,
       volume: this.externalVolume,
     });
-    const gain = plan.openGain * this.externalDuckState.multiplier;
+    return plan.openGain * this.externalDuckState.multiplier;
+  }
+
+  private applyExternalGain(): void {
+    const gain = this.getExternalSendLevel();
     if (this.externalGain && this.ctx) {
+      // An adopted Agora track is already post-gain.
+      const local = this.externalOwnedExternally ? (gain > 0 ? 1 : 0) : gain;
       const now = this.ctx.currentTime;
       this.externalGain.gain.cancelScheduledValues(now);
       this.externalGain.gain.setValueAtTime(this.externalGain.gain.value, now);
-      this.externalGain.gain.setTargetAtTime(gain, now, 0.01);
+      this.externalGain.gain.setTargetAtTime(local, now, 0.01);
     }
     this.onExternalSendLevel?.(gain);
   }
@@ -877,7 +898,6 @@ export class AudioEngine {
     });
     if (plan.toBroadcast) {
       this.externalGain.connect(this.broadcastDest);
-      if (this.extrasDest) this.externalGain.connect(this.extrasDest);
     }
     if (plan.toRecord) this.externalGain.connect(this.recordMix);
     if (plan.toMonitor) this.externalGain.connect(this.masterGain);
@@ -948,6 +968,55 @@ export class AudioEngine {
     return this.externalLevel;
   }
 
+  /** The live capture of `deviceId`, if this engine opened it. */
+  public getLiveCaptureTrack(deviceId: string, kind: 'mic' | 'external'): MediaStreamTrack | null {
+    if (kind === 'external') {
+      return this.externalCapturedId === deviceId && !this.externalOwnedExternally ? this.getExternalMediaTrack() : null;
+    }
+    if (this.micOwnedExternally || this.inputDeviceId !== deviceId) return null;
+    return this.micStream?.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
+  }
+
+  /** Peak RMS of a track over `ms`, independent of gain, mute and rendering. */
+  public async measureTrackLevel(track: MediaStreamTrack, ms: number): Promise<number> {
+    const ctx = await this.ensureAudioContextRunning();
+    // A muted SDK track is disabled; an enabled clone still hears the device.
+    const probe = track.clone();
+    probe.enabled = true;
+    const source = ctx.createMediaStreamSource(new MediaStream([probe]));
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    try {
+      for (let elapsed = 0; elapsed < ms; elapsed += 50) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        analyser.getFloatTimeDomainData(data);
+        let sum = 0;
+        for (const sample of data) sum += sample * sample;
+        peak = Math.max(peak, Math.sqrt(sum / data.length));
+      }
+    } finally {
+      this.safeDisconnect(source);
+      probe.stop();
+    }
+    return peak;
+  }
+
+  /** Echo guard for the current output device. */
+  public async canCaptureSystemAudio(): Promise<boolean> {
+    try {
+      return systemAudioAllowedFor(this.outputDeviceId, await navigator.mediaDevices.enumerateDevices());
+    } catch {
+      return false;
+    }
+  }
+
+  public getExternalMediaTrack(): MediaStreamTrack | null {
+    return this.externalStream?.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
+  }
+
   public isExternalActive(): boolean {
     return !!this.externalStream?.getAudioTracks().some((track) => track.readyState === 'live');
   }
@@ -1006,12 +1075,17 @@ export class AudioEngine {
       if (deviceId === SYSTEM_AUDIO_DEVICE_ID) {
         this.lastExternalConstraints = null;
         this.lastExternalCapture = 'system';
+        // Chromium turns voice processing on for loopback unless told otherwise.
         stream = await navigator.mediaDevices.getDisplayMedia({
-          audio: true,
+          audio: externalInputConstraints(''),
           video: true,
         });
-        // Drop video tracks — we only need loopback audio.
-        for (const track of stream.getVideoTracks()) track.stop();
+        // Electron requires a video source; only the loopback audio is kept.
+        for (const track of stream.getVideoTracks()) {
+          track.stop();
+          stream.removeTrack(track);
+        }
+        if (stream.getAudioTracks().length === 0) throw new Error('no loopback audio track');
       } else {
         const audio = externalInputConstraints(deviceId);
         this.lastExternalConstraints = { ...audio };
@@ -1019,6 +1093,7 @@ export class AudioEngine {
         stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
       }
       this.externalStream = stream;
+      this.externalCapturedId = deviceId;
       this.externalSource = ctx.createMediaStreamSource(stream);
       this.wireExternalGraph();
       return true;
@@ -1099,13 +1174,20 @@ export class AudioEngine {
       }
       this.safeDisconnect(voice);
     }
+    const wasActive = this.activeVoices.size > 0;
     this.activeVoices.clear();
+    if (wasActive) this.onSoundsActive?.(false);
+  }
+
+  public hasActiveSounds(): boolean {
+    return this.activeVoices.size > 0;
   }
 
   private trackVoice(node: AudioScheduledSourceNode): void {
     this.activeVoices.add(node);
+    if (this.activeVoices.size === 1) this.onSoundsActive?.(true);
     node.addEventListener('ended', () => {
-      this.activeVoices.delete(node);
+      if (this.activeVoices.delete(node) && this.activeVoices.size === 0) this.onSoundsActive?.(false);
     }, { once: true });
   }
 
@@ -1281,8 +1363,8 @@ export class AudioEngine {
       loop: false,
     };
 
-    this.soundEffects.push(newItem);
     await this.persistPad(newItem);
+    this.soundEffects.push(newItem);
     return newItem.id;
   }
 

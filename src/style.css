@@ -582,7 +582,14 @@ body {
   color: var(--accent-emerald);
 }
 
-.audio-setup-check.is-fail {
+.audio-setup-warning,
+.audio-setup-check.is-warn {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.audio-setup-check.is-fail,
+.audio-setup-check.is-pending {
   color: var(--text-muted);
 }
 
@@ -3172,7 +3179,7 @@ button.mutual-line:hover {
   border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-on-accent);
+  color: var(--text-main);
   box-shadow: var(--shadow-md);
   display: flex;
   align-items: center;

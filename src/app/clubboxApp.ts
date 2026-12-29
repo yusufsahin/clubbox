@@ -1,4 +1,4 @@
-﻿import { ClubhouseApiError, clubhouseClient } from '../api/client';
+import { ClubhouseApiError, clubhouseClient } from '../api/client';
 import { emptyRoomSession } from '../api/guards';
 import type { CreateChannelTargets } from '../api/createComposer';
 import { conversationKind } from '../api/roomActions';
@@ -8,6 +8,17 @@ import { talkPartners, type PeopleListKind } from '../api/relationship';
 import type { ClubboxAppCtlMethods } from './ctlMethods.ts';
 import { electronAPI } from './electronApi.ts';
 import { stageControlFlags } from './roomCtl.ts';
+import {
+  playPad,
+  reportMicLost,
+  reportSystemAudioProblem,
+  selectMicDevice,
+  setMicLevel,
+  setSoundpadLevel,
+  uploadSound,
+  watchSystemAudio,
+} from './studioCtl.ts';
+import { applyLiveRoomTitle, showLiveReaction } from './roomCtl.ts';
 import { wireAppControllers } from './wireControllers.ts';
 
 import { PubNubRoomSource } from '../api/pubnubRoomSource';
@@ -15,16 +26,20 @@ import { roomSync } from '../api/roomSync';
 import { audioEngine } from '../audio/audioEngine';
 import { readAudioPrefs, type AudioPrefs } from '../audio/audioPrefs';
 import {
+  audioSetupWarning,
+  cableCheckDeviceId,
   defaultAudioSetupDraft,
   planCableCheck,
+  probeCable,
   validateAudioSetup,
   type AudioDeviceOption,
+  type AudioSetupDevices,
   type AudioSetupDraft,
   type AudioSetupKind,
   type CableCheckStep,
 } from '../audio/audioSetupWizard';
 import { SYSTEM_AUDIO_DEVICE_ID } from '../audio/externalConstraints';
-import { systemAudioCaptureAllowed } from '../audio/externalDuck';
+import { systemAudioAllowedFor } from '../audio/externalDuck';
 import { readAppPrefs, syncSystemThemeListener, zoomFactorFromPercent } from './appPrefs';
 import { popView, pushView, type ViewSnapshot } from './viewStack';
 import { readShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts';
@@ -163,6 +178,7 @@ export class ClubboxApp {
   agoraPromoteFailures = 0;
   roomSession = emptyRoomSession();
   joinInFlight = false;
+  joiningChannelId = '';
   authCleanupStarted = false;
   hiddenPauseTimer: number | null = null;
   pollsPaused = false;
@@ -192,9 +208,8 @@ export class ClubboxApp {
       if (this.currentTab === 'stage' && this.chatOpen) this.renderChat();
       else this.unreadChat += 1;
     },
-    onReaction: (emoji, targetName) => {
-      this.showToast(`${emoji} → ${targetName}`, emoji);
-    },
+    onReaction: (emoji, targetName, fromName) => showLiveReaction(this, emoji, targetName, fromName),
+    onTitleChange: (title) => applyLiveRoomTitle(this, title),
     onReconnecting: (reconnecting) => {
       const banner = document.getElementById('realtime-banner');
       if (banner) banner.hidden = !reconnecting;
@@ -227,6 +242,7 @@ export class ClubboxApp {
   audioSetupChecks: CableCheckStep[] = [];
   audioSetupChecking = false;
   audioSetupBlock: string | null = null;
+  audioSetupSystemAudio = false;
   externalInputOptions: { id: string; label: string }[] = [];
   systemAudioAvailable = false;
   systemAudioBlockedReason = '';
@@ -425,6 +441,8 @@ export class ClubboxApp {
     agoraVoice.onMicDeviceChanged((label) => {
       this.showToast(t('microphoneChangedTo', { label }), '🎙️');
     });
+    agoraVoice.onMicLost(() => reportMicLost(this));
+    watchSystemAudio(this);
     agoraVoice.onTokenWillExpire(() => {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       void this.renewAgoraToken();
@@ -782,7 +800,7 @@ export class ClubboxApp {
         { id: 'robot', label: t('voiceEffectRobot') },
         { id: 'echo', label: t('voiceEffectEcho') },
       ],
-      voiceEffectsLocalOnly: !agoraVoice.getCustomTrackSends(),
+      voiceEffectsLocalOnly: agoraVoice.customTracksFailed(),
       spatialAudio: this.audioPrefs.spatialAudioEnabled === true,
       canMuteAll: mod && flags.canMuteEveryone,
       canShare: !!safeUrl(this.currentChannel.url),
@@ -832,12 +850,10 @@ export class ClubboxApp {
       }));
     const platform = electronAPI()?.platform;
     const outputId = audioEngine.getOutputDeviceId() || this.audioPrefs.outputDeviceId || '';
-    const defaultOut = devices.find((device) => device.kind === 'audiooutput' && device.deviceId === 'default')?.deviceId
-      || 'default';
     let systemOk = false;
     let systemReason = '';
     if (platform === 'win32') {
-      if (systemAudioCaptureAllowed(outputId, defaultOut)) {
+      if (systemAudioAllowedFor(outputId, devices)) {
         systemOk = true;
       } else {
         systemReason = t('externalSystemAudioEchoGuard');
@@ -874,7 +890,7 @@ export class ClubboxApp {
           { id: 'robot', label: t('voiceEffectRobot') },
           { id: 'echo', label: t('voiceEffectEcho') },
         ],
-        voiceEffectsLocalOnly: !agoraVoice.getCustomTrackSends(),
+        voiceEffectsLocalOnly: agoraVoice.customTracksFailed(),
         spatialAudio: this.audioPrefs.spatialAudioEnabled === true,
         canMuteAll: mod && flags.canMuteEveryone,
         canShare: !!safeUrl(this.currentChannel.url),
@@ -908,23 +924,23 @@ export class ClubboxApp {
     }
   }
 
-  async setExternalAudioDevice(deviceId: string): Promise<void> {
+  async setExternalAudioDevice(deviceId: string): Promise<boolean> {
     if (!deviceId) {
       audioEngine.releaseExternal();
       audioEngine.setExternalDeviceId('');
       this.audioPrefs.externalDeviceId = '';
       this.saveAudioPrefs();
-      void agoraVoice.ensureExtrasPublished();
+      await agoraVoice.ensureExternalPublished();
       this.renderRoomDetails();
       this.renderCockpit();
-      return;
+      return true;
     }
     if (deviceId === SYSTEM_AUDIO_DEVICE_ID) {
       await this.refreshExternalAudioOptions();
       if (!this.systemAudioAvailable) {
         this.showToast(this.systemAudioBlockedReason || t('externalSystemAudioEchoGuard'), '🔊');
         this.renderRoomDetails();
-        return;
+        return false;
       }
     }
     if (!this.audioPrefs.externalCopyrightSeen) {
@@ -935,31 +951,30 @@ export class ClubboxApp {
     if (!audioEngine.getIsMusicMode()) {
       const offer = window.confirm(t('externalOfferMusic'));
       if (offer) {
-        await audioEngine.setMusicMode(true);
-        if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
-          await agoraVoice.republish(true);
-        }
-        this.showToast(t('musicHeadphones'), '🎧');
+        this.queueMusicMode(true);
+        await this.musicModeChain;
       }
     }
     this.audioPrefs.externalDeviceId = deviceId;
     audioEngine.setExternalDeviceId(deviceId);
     this.saveAudioPrefs();
-    if (agoraVoice.isInChannel()) {
-      await agoraVoice.ensureExtrasPublished();
-      if (!agoraVoice.extrasIsLive() && !audioEngine.isExternalActive()) {
-        this.showToast(t('externalAudioOff'), '🔊');
+    const ok = agoraVoice.isInChannel()
+      ? await agoraVoice.ensureExternalPublished()
+      : await audioEngine.startExternal(deviceId);
+    if (!ok) {
+      audioEngine.releaseExternal();
+      audioEngine.setExternalDeviceId('');
+      if (deviceId === SYSTEM_AUDIO_DEVICE_ID) {
+        reportSystemAudioProblem(this, 'failed');
+        return false;
       }
-    } else {
-      const ok = await audioEngine.startExternal(deviceId);
-      if (!ok) {
-        this.showToast(t('externalAudioOff'), '🔊');
-        this.renderRoomDetails();
-        return;
-      }
+      this.audioPrefs.externalDeviceId = '';
+      this.saveAudioPrefs();
+      this.showToast(t('externalAudioFailed'), '🔊');
     }
     this.renderRoomDetails();
     this.renderCockpit();
+    return ok;
   }
 
   async openAudioSetup(): Promise<void> {
@@ -990,71 +1005,158 @@ export class ClubboxApp {
       inputs: this.audioSetupInputs,
       outputs: this.audioSetupOutputs,
       block: this.audioSetupBlock,
+      warning: this.audioSetupWarningMessage(),
       checks: this.audioSetupChecks,
       checking: this.audioSetupChecking,
+      systemAudio: this.audioSetupSystemAudio,
     });
   }
 
   private async refreshAudioSetupDevices(): Promise<void> {
+    this.audioSetupSystemAudio = electronAPI()?.platform === 'win32';
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      this.audioSetupInputs = devices
-        .filter((device) => device.kind === 'audioinput')
-        .map((device) => ({ id: device.deviceId, label: device.label || device.deviceId }));
-      this.audioSetupOutputs = devices
-        .filter((device) => device.kind === 'audiooutput')
-        .map((device) => ({ id: device.deviceId, label: device.label || device.deviceId }));
+      const options = (kind: MediaDeviceKind) => devices
+        .filter((device) => device.kind === kind)
+        .map((device) => ({ id: device.deviceId, label: device.label || device.deviceId, groupId: device.groupId }));
+      this.audioSetupInputs = options('audioinput');
+      this.audioSetupOutputs = options('audiooutput');
     } catch {
       this.audioSetupInputs = [];
       this.audioSetupOutputs = [];
     }
   }
 
+  private audioSetupDevices(): AudioSetupDevices {
+    return { inputs: this.audioSetupInputs, outputs: this.audioSetupOutputs };
+  }
+
   private audioSetupBlockMessage(block: ReturnType<typeof validateAudioSetup>): string | null {
     if (block === 'same-cable-mic-external') return t('audioSetupBlockSameCable');
     if (block === 'speakers-on-cable') return t('audioSetupBlockSpeakers');
+    if (block === 'system-audio-echo') return t('externalSystemAudioEchoGuard');
     if (block === 'clubbox-mix-needs-external') return t('audioSetupBlockNeedsExternal');
     if (block === 'mixer-needs-external-off') return t('audioSetupBlockMixerExternal');
     return null;
   }
 
+  audioSetupWarningMessage(): string | null {
+    return audioSetupWarning(this.audioSetupDraft, this.audioSetupDevices()) ? t('audioSetupWarnSharedDevice') : null;
+  }
+
+  private audioSetupDeviceName(id: string): string {
+    if (!id) return t('systemDefault');
+    if (id === SYSTEM_AUDIO_DEVICE_ID) return t('externalSystemAudio');
+    return this.audioSetupInputs.find((device) => device.id === id)?.label || id;
+  }
+
+  private failAudioSetup(message: string): void {
+    this.audioSetupBlock = message;
+    this.renderAudioSetup();
+  }
+
+  private async applyAudioSetupMic(micId: string): Promise<boolean> {
+    const norm = (id: string) => (id === 'default' ? '' : id);
+    if (agoraVoice.isInChannel() && agoraVoice.hasMicTrack()) {
+      if (norm(agoraVoice.getActiveMicDeviceId()) !== norm(micId) && !await agoraVoice.switchMicDevice(micId)) {
+        return false;
+      }
+      audioEngine.setInputDeviceId(micId);
+    } else if (audioEngine.getInputDeviceId() !== micId) {
+      const previous = audioEngine.getInputDeviceId();
+      const live = audioEngine.isMicrophoneLive();
+      audioEngine.setInputDeviceId(micId);
+      if (live && !await audioEngine.startMicrophone()) {
+        audioEngine.setInputDeviceId(previous);
+        await audioEngine.startMicrophone();
+        return false;
+      }
+    }
+    this.audioPrefs.inputDeviceId = micId;
+    this.saveAudioPrefs();
+    return true;
+  }
+
   async applyAudioSetup(): Promise<void> {
-    const block = validateAudioSetup(this.audioSetupDraft);
+    const draft = { ...this.audioSetupDraft };
+    const block = validateAudioSetup(draft, this.audioSetupDevices());
     this.audioSetupBlock = this.audioSetupBlockMessage(block);
     if (block) {
       this.renderAudioSetup();
       return;
     }
-    audioEngine.setInputDeviceId(this.audioSetupDraft.micId);
-    this.audioPrefs.inputDeviceId = this.audioSetupDraft.micId;
-    audioEngine.setOutputDevice(this.audioSetupDraft.speakerId);
-    this.audioPrefs.outputDeviceId = this.audioSetupDraft.speakerId;
-    this.saveAudioPrefs();
-    if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
-      await agoraVoice.switchMicDevice(this.audioSetupDraft.micId);
+    if (!await this.applyAudioSetupMic(draft.micId)) {
+      this.failAudioSetup(t('audioSetupDeviceFailed', { device: this.audioSetupDeviceName(draft.micId) }));
+      return;
     }
-    if (this.audioSetupDraft.kind === 'clubbox-mix') {
-      await this.setExternalAudioDevice(this.audioSetupDraft.externalId);
-    } else {
-      await this.setExternalAudioDevice('');
+    audioEngine.setOutputDevice(draft.speakerId);
+    this.audioPrefs.outputDeviceId = draft.speakerId;
+    this.saveAudioPrefs();
+    const externalId = draft.kind === 'clubbox-mix' ? draft.externalId : '';
+    const unchanged = !!externalId && audioEngine.getExternalDeviceId() === externalId
+      && (agoraVoice.isInChannel() ? !!agoraVoice.getExternalCaptureTrack(externalId) : audioEngine.isExternalActive());
+    if (!unchanged && !await this.setExternalAudioDevice(externalId)) {
+      void agoraVoice.recheckSystemAudio();
+      this.failAudioSetup(t('audioSetupDeviceFailed', { device: this.audioSetupDeviceName(externalId) }));
+      return;
+    }
+    if (draft.kind === 'mixer-as-mic') {
+      this.queueMusicMode(draft.musicMode);
+      await this.musicModeChain;
+      if (audioEngine.getIsMusicMode() !== draft.musicMode) {
+        this.failAudioSetup(t('musicModeSwitchFailed'));
+        return;
+      }
     }
     this.closeAudioSetup();
     this.showToast(t('audioSetupApplied'), '🎧');
+    if (this.currentTab === 'settings') void this.fillAudioDevices();
+  }
+
+  private updateAudioSetupDraft(change: Partial<AudioSetupDraft>): void {
+    this.audioSetupDraft = { ...this.audioSetupDraft, ...change };
+    this.audioSetupBlock = null;
+    // Update in place so the select keeps focus.
+    document.querySelector('[data-audio-setup-block]')?.remove();
+    const note = document.querySelector<HTMLElement>('[data-audio-setup-warning]');
+    if (note) {
+      const warning = this.audioSetupWarningMessage();
+      note.textContent = warning ?? '';
+      note.hidden = !warning;
+    }
+    if (!this.audioSetupChecks.length) return;
+    this.audioSetupChecks = [];
+    this.renderAudioSetup();
   }
 
   async runVbCableCheck(): Promise<void> {
+    if (this.audioSetupChecking) return;
     this.audioSetupChecking = true;
     this.renderAudioSetup();
     await this.refreshAudioSetupDevices();
-    const track = audioEngine.getBroadcastExtrasTrack();
-    const settings = track && 'getSettings' in track ? track.getSettings() : {};
-    this.audioSetupChecks = planCableCheck({
+    const draft = { ...this.audioSetupDraft };
+    const kind = draft.kind === 'mixer-as-mic' ? 'mic' : 'external';
+    const deviceId = cableCheckDeviceId(draft);
+    const published = () => (kind === 'mic'
+      ? agoraVoice.getMicCaptureTrack(deviceId)
+      : agoraVoice.getExternalCaptureTrack(deviceId));
+    const probe = kind === 'external' && !deviceId ? { signalHeard: false } : await probeCable(deviceId, {
+      liveTrack: (id) => published() ?? audioEngine.getLiveCaptureTrack(id, kind),
+      open: (audio) => navigator.mediaDevices.getUserMedia({ audio, video: false }),
+      measure: (track, ms) => audioEngine.measureTrackLevel(track, ms),
+    });
+    const inRoom = agoraVoice.isInChannel();
+    const stat = published() ? agoraVoice.getSendStats().find((entry) => entry.kind === kind) : undefined;
+    const now = this.audioSetupDraft;
+    const stale = now.kind !== draft.kind || now.micId !== draft.micId
+      || now.externalId !== draft.externalId || now.speakerId !== draft.speakerId;
+    this.audioSetupChecks = stale ? [] : planCableCheck({
       devices: [...this.audioSetupInputs, ...this.audioSetupOutputs],
-      draft: this.audioSetupDraft,
-      signalHeard: audioEngine.isExternalActive() || agoraVoice.extrasIsLive() || audioEngine.getExternalLevel() > 0.02,
-      channelCount: typeof settings.channelCount === 'number' ? settings.channelCount : undefined,
-      sampleRate: typeof settings.sampleRate === 'number' ? settings.sampleRate : undefined,
-      extrasLive: agoraVoice.extrasIsLive() || audioEngine.isExternalActive(),
+      lists: this.audioSetupDevices(),
+      draft,
+      ...probe,
+      inRoom,
+      sendBitrate: stat && !stat.muted ? stat.sendBitrate : 0,
     });
     this.audioSetupChecking = false;
     this.renderAudioSetup();
@@ -1576,7 +1678,7 @@ export class ClubboxApp {
       }
       if (target.id === 'soundpad-vol-slider') {
         const val = parseFloat(target.value);
-        audioEngine.setSoundpadVolume(val);
+        setSoundpadLevel(this, val);
         const label = document.getElementById('soundpad-vol-label');
         if (label) label.textContent = `${Math.round(val * 100)}%`;
       }
@@ -1597,9 +1699,7 @@ export class ClubboxApp {
       if (target.id === 'room-mic-gain' || target.id === 'mic-vol-slider') {
         const val = parseFloat(target.value);
         if (!Number.isFinite(val)) return;
-        audioEngine.setMicVolume(val);
-        this.audioPrefs.micVolume = val;
-        this.saveAudioPrefs();
+        setMicLevel(this, val);
       }
       if (target.id === 'profile-vol-slider') {
         const uid = target.dataset.userId;
@@ -1680,18 +1780,19 @@ export class ClubboxApp {
         return;
       }
       if (action === 'audio-setup-mic' && target instanceof HTMLSelectElement) {
-        this.audioSetupDraft = { ...this.audioSetupDraft, micId: target.value };
-        this.audioSetupBlock = null;
+        this.updateAudioSetupDraft({ micId: target.value });
         return;
       }
       if (action === 'audio-setup-external' && target instanceof HTMLSelectElement) {
-        this.audioSetupDraft = { ...this.audioSetupDraft, externalId: target.value };
-        this.audioSetupBlock = null;
+        this.updateAudioSetupDraft({ externalId: target.value });
         return;
       }
       if (action === 'audio-setup-speakers' && target instanceof HTMLSelectElement) {
-        this.audioSetupDraft = { ...this.audioSetupDraft, speakerId: target.value };
-        this.audioSetupBlock = null;
+        this.updateAudioSetupDraft({ speakerId: target.value });
+        return;
+      }
+      if (action === 'audio-setup-music' && target instanceof HTMLInputElement) {
+        this.audioSetupDraft = { ...this.audioSetupDraft, musicMode: target.checked };
         return;
       }
       if (action === 'toggle-external-mute' && target instanceof HTMLInputElement) {
@@ -1717,22 +1818,12 @@ export class ClubboxApp {
       } else if (target instanceof HTMLInputElement && target.id === 'cfg-agora-debug') {
         this.toggleAgoraDebug(target.checked === true);
       } else if (target.id === 'cfg-input-device') {
-        this.audioPrefs.inputDeviceId = target.value;
-        this.saveAudioPrefs();
-        audioEngine.setInputDeviceId(target.value);
-        // In-room: setDevice on the live Agora track — no unpublish/republish (24.4).
-        if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
-          void agoraVoice.switchMicDevice(target.value).then((ok) => {
-            if (!ok) return;
-            const select = target as HTMLSelectElement;
-            const label = select.selectedOptions[0]?.textContent || target.value;
-            this.showToast(t('microphoneChangedTo', { label }), '🎙️');
-          });
-        }
+        void selectMicDevice(this, target as HTMLSelectElement);
       } else if (target.id === 'cfg-output-device') {
         this.audioPrefs.outputDeviceId = target.value;
         this.saveAudioPrefs();
         audioEngine.setOutputDevice(target.value);
+        void agoraVoice.recheckSystemAudio();
       } else if (
         target instanceof HTMLInputElement
         && (target.id === 'sound-name' || target.id === 'sound-icon' || target.id === 'sound-hotkey'
@@ -1744,11 +1835,7 @@ export class ClubboxApp {
       } else if (target instanceof HTMLInputElement && target.id === 'hallway-only-keywords') {
         this.setHallwayOnlyKeywordMatches(target.checked);
       } else if (target instanceof HTMLInputElement && target.id === 'sound-upload-input' && target.files?.[0]) {
-        const file = target.files[0];
-        void audioEngine.loadCustomAudioFile(file, file.name.split('.')[0]).then(() => {
-          this.showToast(t('uploadedSound', { name: file.name }), '⚠️');
-          this.render();
-        });
+        void uploadSound(this, target);
       }
     });
   }
@@ -1852,6 +1939,7 @@ export class ClubboxApp {
           this.audioSetupDraft = { ...this.audioSetupDraft, kind: kind as AudioSetupKind };
           if (kind === 'mixer-as-mic') this.audioSetupDraft.externalId = '';
           this.audioSetupBlock = null;
+          this.audioSetupChecks = [];
           this.renderAudioSetup();
         }
         break;
@@ -1864,7 +1952,6 @@ export class ClubboxApp {
         break;
       case 'toggle-music-mute':
         audioEngine.setExternalMuted(!audioEngine.getExternalMuted());
-        agoraVoice.setExtrasSendVolume(audioEngine.getExternalMuted() ? 0 : audioEngine.getExternalVolume());
         this.renderCockpit();
         this.renderRoomDetails();
         break;
@@ -2315,10 +2402,7 @@ export class ClubboxApp {
       case 'play-sound': {
         const id = el.dataset.fxId;
         if (!id) return;
-        audioEngine.playSoundEffect(id);
-        void agoraVoice.onPadPlay();
-        const fx = audioEngine.soundEffects.find((item) => item.id === id);
-        if (fx) this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+        void playPad(this, id);
         break;
       }
       case 'edit-sound': {

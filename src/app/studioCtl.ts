@@ -3,7 +3,7 @@ import { audioEngine } from '../audio/audioEngine.ts';
 import { writeAudioPrefs } from '../audio/audioPrefs.ts';
 import { eventToAccelerator, normalizeShortcuts, writeShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts.ts';
 import { adjustZoomPercent, readAppPrefs, writeAppPrefs, zoomFactorFromPercent } from './appPrefs.ts';
-import { agoraVoice } from '../audio/agoraVoice.ts';
+import { agoraVoice, type SystemAudioProblem } from '../audio/agoraVoice.ts';
 import { t } from '../i18n/index.ts';
 import { html } from '../ui/html.ts';
 import { soundboardView } from '../ui/views/soundboard.ts';
@@ -128,9 +128,7 @@ export function setupHotkeys(this: ClubboxApp) {
         if (fx) {
           if (!this.currentChannel || !this.isMeSpeaker()) return;
           e.preventDefault();
-          audioEngine.playSoundEffect(fx.id);
-          void agoraVoice.onPadPlay();
-          this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+          void playPad(this, fx.id);
         }
       }
 
@@ -166,9 +164,7 @@ export function handleGlobalShortcut(this: ClubboxApp, action: string) : void {
     if (!pad) return;
     const fx = audioEngine.soundEffects.find((item) => item.hotkey === pad[1]);
     if (!fx) return;
-    audioEngine.playSoundEffect(fx.id);
-    void agoraVoice.onPadPlay();
-    this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+    void playPad(this, fx.id);
   }
 
 export function updateVuMeter(this: ClubboxApp, vol: number) {
@@ -309,24 +305,127 @@ export function queueMusicMode(this: ClubboxApp, enabled: boolean): void {
     });
   }
 
-export async function applyMusicMode(this: ClubboxApp) : Promise<void> {
-    await audioEngine.toggleMusicMode();
-    if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
-      await agoraVoice.republish(audioEngine.getIsMusicMode());
+/** Republish with the new profile; on failure go back to the previous one once. */
+async function switchMusicProfile(app: ClubboxApp, enabled: boolean): Promise<boolean> {
+    await audioEngine.setMusicMode(enabled);
+    if (!agoraVoice.getIsJoined() || !agoraVoice.getIsSpeaker()) return true;
+    try {
+      await agoraVoice.republish(enabled);
+      return true;
+    } catch (err) {
+      console.warn('[Clubbox] music mode republish failed:', err);
     }
+    await audioEngine.setMusicMode(!enabled);
+    try {
+      await agoraVoice.republish(!enabled);
+      app.showToast(t('musicModeSwitchFailed'), '🎙️');
+    } catch (err) {
+      console.warn('[Clubbox] previous profile republish failed:', err);
+      reportMicLost(app);
+    }
+    app.renderCockpit();
+    app.renderRoomDetails();
+    return false;
+  }
+
+export function reportMicLost(app: ClubboxApp): void {
+    audioEngine.setMuted(true);
+    app.showToast(t('micStageFailed'), '🔇');
+    app.renderCockpit();
+    app.renderStage();
+  }
+
+/** Turn a failed system audio selection off so it is never shown as live. */
+export function reportSystemAudioProblem(app: ClubboxApp, reason: SystemAudioProblem): void {
+    app.audioPrefs.externalDeviceId = '';
+    app.saveAudioPrefs();
+    app.showToast(t(reason === 'echo' ? 'externalSystemAudioEchoGuard' : 'externalSystemAudioFailed'), '🔊');
+    app.renderCockpit();
+    app.renderRoomDetails();
+  }
+
+export function watchSystemAudio(app: ClubboxApp): () => void {
+    return agoraVoice.onSystemAudioProblem((reason) => reportSystemAudioProblem(app, reason));
+  }
+
+export function setMicLevel(app: ClubboxApp, value: number): void {
+    audioEngine.setMicVolume(value);
+    agoraVoice.setMicSendVolume(value);
+    app.audioPrefs.micVolume = value;
+    app.saveAudioPrefs();
+  }
+
+/** Settings mic picker. The preference changes only after the switch worked. */
+export async function selectMicDevice(app: ClubboxApp, select: HTMLSelectElement): Promise<void> {
+    const deviceId = select.value;
+    const label = select.selectedOptions[0]?.textContent || deviceId;
+    const inRoom = agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker() && agoraVoice.hasMicTrack();
+    if (inRoom) {
+      const previous = agoraVoice.getActiveMicDeviceId();
+      // In-room: setDevice on the live Agora track — no unpublish/republish (24.4).
+      if (!await agoraVoice.switchMicDevice(deviceId)) {
+        audioEngine.setInputDeviceId(previous);
+        app.audioPrefs.inputDeviceId = previous;
+        app.saveAudioPrefs();
+        select.value = previous;
+        const current = document.getElementById('cfg-input-device') as HTMLSelectElement | null;
+        if (current) current.value = previous;
+        app.showToast(t('microphoneSwitchFailed'), '🔇');
+        return;
+      }
+      app.showToast(t('microphoneChangedTo', { label }), '🎙️');
+    }
+    audioEngine.setInputDeviceId(deviceId);
+    app.audioPrefs.inputDeviceId = deviceId;
+    app.saveAudioPrefs();
+  }
+
+export async function applyMusicMode(this: ClubboxApp) : Promise<void> {
+    if (!await switchMusicProfile(this, !audioEngine.getIsMusicMode())) return;
     const isMusic = audioEngine.getIsMusicMode();
+    this.audioPrefs.musicMode = isMusic;
+    this.saveAudioPrefs();
     const btn = document.getElementById('music-mode-btn');
     if (btn) btn.classList.toggle('active', isMusic);
     this.showToast(
       isMusic ? t('musicOn') : t('musicOff'),
       isMusic ? '🎵' : '🎙️',
     );
-    if (isMusic) this.showToast(t('musicHeadphones'), '🎧');
+    warnMusicHeadphones(this);
     this.renderCockpit();
     this.renderRoomDetails();
   }
 
+export function warnMusicHeadphones(app: ClubboxApp): void {
+    if (audioEngine.getIsMusicMode()) app.showToast(t('musicHeadphones'), '🎧');
+  }
+
+export function setSoundpadLevel(app: ClubboxApp, value: number): void {
+    audioEngine.setSoundpadVolume(value);
+    app.audioPrefs.soundpadVolume = Math.max(0, Math.min(1, value));
+    app.saveAudioPrefs();
+  }
+
+export async function uploadSound(app: ClubboxApp, input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    if (!file) return;
+    // Clearing the input lets the same file fire change again.
+    input.value = '';
+    try {
+      await audioEngine.loadCustomAudioFile(file, file.name.split('.')[0]);
+    } catch (err) {
+      console.warn('[Clubbox] sound upload failed:', err);
+      app.showToast(t('uploadSoundFailed', { name: file.name }), '⚠️');
+      return;
+    }
+    app.showToast(t('uploadedSound', { name: file.name }), '🎵');
+    app.render();
+  }
+
 export function applyAudioPrefs(this: ClubboxApp) : void {
+    // setMusicMode only restarts a mic that is already live.
+    void audioEngine.setMusicMode(this.audioPrefs.musicMode === true);
+    audioEngine.setSoundpadVolume(this.audioPrefs.soundpadVolume ?? 0.8);
     audioEngine.setMicVolume(this.audioPrefs.micVolume);
     audioEngine.setMonitorEnabled(this.audioPrefs.monitorEnabled);
     audioEngine.setSpatialAudioEnabled(this.audioPrefs.spatialAudioEnabled === true);
@@ -477,3 +576,13 @@ export function wireStudioCtl(proto: ClubboxApp): void {
   proto.publishShortcuts = publishShortcuts;
   proto.isShortcutAction = isShortcutAction;
 }
+
+/** Every way to trigger a pad: get its track published first, then play. */
+export async function playPad(app: ClubboxApp, id: string): Promise<void> {
+    const fx = audioEngine.soundEffects.find((item) => item.id === id);
+    if (!fx) return;
+    app.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+    // A failed or slow publish still plays the pad here.
+    if (agoraVoice.isInChannel()) await agoraVoice.preparePadPlay();
+    audioEngine.playSoundEffect(id);
+  }

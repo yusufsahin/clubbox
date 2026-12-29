@@ -1,0 +1,7 @@
+{
+  "endpoint": "pubnub_status",
+  "status": 403,
+  "bodyKeys": [],
+  "error": "auth",
+  "evidence": "unsupported"
+}

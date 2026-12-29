@@ -18,6 +18,8 @@ export interface AudioPrefs {
   externalDuck: boolean;
   externalDuckDb: number;
   externalCopyrightSeen: boolean;
+  musicMode: boolean;
+  soundpadVolume: number;
 }
 
 const DEFAULT_PREFS: AudioPrefs = {
@@ -35,6 +37,8 @@ const DEFAULT_PREFS: AudioPrefs = {
   externalDuck: true,
   externalDuckDb: -12,
   externalCopyrightSeen: false,
+  musicMode: false,
+  soundpadVolume: 0.8,
 };
 
 function readVoiceEffect(value: unknown): StoredVoiceEffect {
@@ -82,6 +86,8 @@ export function readAudioPrefs(): AudioPrefs {
       externalDuck: parsed.externalDuck !== false,
       externalDuckDb: clampDuckDb(parsed.externalDuckDb ?? DEFAULT_PREFS.externalDuckDb),
       externalCopyrightSeen: parsed.externalCopyrightSeen === true,
+      musicMode: parsed.musicMode === true,
+      soundpadVolume: clampVolume(parsed.soundpadVolume ?? DEFAULT_PREFS.soundpadVolume),
     };
   } catch {
     return { ...DEFAULT_PREFS, remoteVolumes: {} };

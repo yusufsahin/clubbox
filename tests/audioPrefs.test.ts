@@ -44,6 +44,8 @@ test('audioPrefs round-trips applied voice effect and spatial flag', () => {
     externalDuck: true,
     externalDuckDb: -12,
     externalCopyrightSeen: true,
+    musicMode: true,
+    soundpadVolume: 0.5,
   };
   writeAudioPrefs(prefs);
   const next = readAudioPrefs();

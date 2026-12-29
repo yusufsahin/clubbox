@@ -23,6 +23,8 @@ export type RealtimeReactionEvent = {
   emoji: string;
   fromName: string;
   targetName: string;
+  messageId?: string;
+  fromId?: number | null;
 };
 
 export type RealtimeUnknownEvent = {
@@ -38,6 +40,7 @@ export type ParsedRealtimeEvent =
   | RealtimeReactionEvent
   | RealtimeUnknownEvent
   | { kind: 'muted_by_moderator' }
+  | { kind: 'title_changed'; title: string }
   | { kind: 'room_ended' };
 
 function readName(raw: Record<string, unknown>, fallback = 'Guest'): string {
@@ -82,6 +85,16 @@ function readUserId(raw: Record<string, unknown>): number | null {
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' ? value as Record<string, unknown> : {};
+
+/** A plain emoji, or the reaction object seen in join/create responses (paid ones carry a title). */
+function readReaction(value: unknown): string {
+  const reaction = record(value);
+  return text(value) || text(reaction.emoji) || text(reaction.title);
+}
+
 export function normalizeRealtimeType(raw: Record<string, unknown>): string {
   if (typeof raw.action === 'string') return raw.action.trim().toLowerCase();
   if (typeof raw.type === 'string') return raw.type.trim().toLowerCase().replace(/\s+/g, '_');
@@ -104,6 +117,29 @@ export function parseRealtimeMessage(raw: Record<string, unknown>, currentChanne
     return { kind: 'stage', type: action, userId, profile, userName: readName(raw) };
   }
   const keys = Object.keys(raw).sort();
+
+  if (type === 'set_channel_title') {
+    const title = text(raw.title);
+    return title ? { kind: 'title_changed', title } : { kind: 'ignored', reason: 'empty_message' };
+  }
+
+  if (type === 'new_channel_reaction') {
+    const emoji = readReaction(raw.reaction);
+    if (!emoji) {
+      const nested = Object.keys(record(raw.reaction)).sort().map((key) => `reaction.${key}`);
+      return { kind: 'unknown', type, keys: [...keys, ...nested] };
+    }
+    const actor = record(raw.action_user_profile);
+    const fromId = Number(actor.id ?? actor.user_id);
+    return {
+      kind: 'channel_reaction',
+      emoji,
+      fromName: text(actor.name),
+      targetName: text(record(raw.target_user_profile).name),
+      messageId: raw.message_id == null ? undefined : String(raw.message_id),
+      fromId: Number.isFinite(fromId) && fromId > 0 ? fromId : null,
+    };
+  }
 
   if (type === 'new_channel_message' && (typeof raw.message !== 'string' || !raw.message)) {
     return { kind: 'ignored', reason: 'empty_message' };
