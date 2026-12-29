@@ -49,7 +49,8 @@ test('focus attenuation is confined to the monitor branch', () => graph((engine,
   assert.equal(a.focusGain.gain.value, 1);
   assert.equal(b.focusGain.gain.value, 0.125);
   assert.equal(b.gain.gain.value, 0.6);
-  assert.deepEqual([...b.gain.connections], [record, b.focusGain]);
+  assert.deepEqual([...b.source.connections], [b.gain, record]);
+  assert.deepEqual([...b.gain.connections], [b.focusGain]);
   assert.deepEqual([...b.focusGain.connections], [monitor]);
   engine.setFocusedRemote(null);
   assert.equal(b.focusGain.gain.value, 1);
@@ -92,7 +93,8 @@ test('spatial rebuild preserves focus and keeps recording unpanned', () => graph
   engine.setSpatialAudioEnabled(true);
   const node = nodes.get('1')!;
   assert.equal(node.focusGain.gain.value, 0.125);
-  assert.deepEqual([...node.gain.connections], [record, node.focusGain]);
+  assert.deepEqual([...node.source.connections], [node.gain, record]);
+  assert.deepEqual([...node.gain.connections], [node.focusGain]);
   assert.deepEqual([...node.focusGain.connections], [node.panner]);
   assert.deepEqual([...node.panner!.connections], [monitor]);
   engine.setFocusedRemote(null);

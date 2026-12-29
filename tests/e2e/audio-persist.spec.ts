@@ -80,6 +80,8 @@ for (const theme of ['light', 'dark'] as const) {
       const warning = page.locator('.toast', { hasText: 'Use headphones in music mode' });
       await expect(warning).toHaveCount(0);
       await page.locator('[data-action="toggle-music"]').click();
+      // The button can turn active before the preference is saved; this toast comes after.
+      await expect(page.locator('.toast', { hasText: 'Music Mode ON' })).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('[data-action="toggle-music"]')).toHaveClass(/active/);
       await (await openSounds(page)).fill('0.4');
 

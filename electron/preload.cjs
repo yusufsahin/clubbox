@@ -47,9 +47,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pubnubUnsubscribe: () => ipcRenderer.invoke('clubbox:pubnub-unsubscribe'),
   pubnubSetPaused: (paused) => ipcRenderer.invoke('clubbox:pubnub-set-paused', paused),
   ensureRealtimeConfig: () => ipcRenderer.invoke('clubbox:ensure-realtime-config'),
-  recordingOpen: (name) => ipcRenderer.invoke('clubbox:recording-open', name),
-  recordingAppend: (id, data) => ipcRenderer.invoke('clubbox:recording-append', id, data),
-  recordingFinish: (id, complete) => ipcRenderer.invoke('clubbox:recording-finish', id, complete),
   connectionStatus: () => ipcRenderer.invoke('clubbox:connection-status'),
   micAccessStatus: () => ipcRenderer.invoke('clubbox:mic-access-status'),
   openMicrophoneSettings: () => ipcRenderer.invoke('clubbox:open-mic-settings'),
@@ -68,6 +65,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('clubbox:realtime-config', listener);
     return () => ipcRenderer.removeListener('clubbox:realtime-config', listener);
   },
+  recordingStart: (name) => ipcRenderer.invoke('clubbox:recording-start', name),
+  recordingAppend: (id, seq, chunk) => ipcRenderer.invoke('clubbox:recording-append', id, seq, chunk),
+  recordingChapters: (id, text) => ipcRenderer.invoke('clubbox:recording-chapters', id, text),
+  recordingFinish: (id) => ipcRenderer.invoke('clubbox:recording-finish', id),
+  recordingRecovered: () => ipcRenderer.invoke('clubbox:recording-recovered'),
+  openRecordingsFolder: () => ipcRenderer.invoke('clubbox:recording-open-folder'),
   onLifecycle: (callback) => {
     const listener = (_event, payload) => {
       void Promise.resolve(callback(payload)).then(

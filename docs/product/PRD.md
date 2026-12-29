@@ -143,9 +143,9 @@ _Catalog re-baselined 2026-11-29 from code; live state per Phase 29._
 | ST-1 | Input/output device, mic gain, monitor | | ✓ | ✅ (+ AI noise suppression opt-in, 24.7) | — | P0 |
 | ST-2 | Music mode (no AEC/NS/AGC, stereo, headphone warning) | ✓ | ✓ | ✅ | — | P0 |
 | ST-3 | Soundboard: local files, volume, duck button, stop all, hotkeys | | ✓ | ✅ (pads mix into extras track — G-19; live verify Phase 29) | — | P0 |
-| ST-4 | Recording (opt-in, replays-on rooms, compressed/lossless) | | ✓ | ✅ | — | P1 |
+| ST-4 | Recording (opt-in, replays-on rooms, compressed/lossless) | | ✓ | ✅* disk streaming (33.10) | — | P1 |
 | ST-5 | Chapters: Ctrl+T adds a timestamp; export YouTube + Spotify chapter file | | ✓ | ✅ | — | P1 |
-| ST-6 | Clip (5–55 s) from local buffer, only when allowed | ✓ | ✓ | ✅ | — | P2 |
+| ST-6 | Clip (5–55 s) from local buffer, only when allowed | ✓ | ✓ | 🧪 live `clips_permission` meaning unknown (Q-33.5) | — | P2 |
 | ST-7 | Voice effects (preview, apply, none) | | ✓ | ✅ (applied effect publishes processed mic when speaking — G-20; live verify Phase 29) | — | P2 |
 | ST-8 | Global shortcuts (mute, hand, accept/decline invite, pads) | | ✓ | ✅ | — | P1 |
 | ST-9 | Restream RTMP output | | ✓ | ❌ deferred | — | P3 |

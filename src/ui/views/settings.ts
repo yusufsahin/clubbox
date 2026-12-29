@@ -2,6 +2,7 @@ import { t } from '../../i18n';
 import type { AppPrefs } from '../../app/appPrefs';
 import type { ClubhouseConfig } from '../../api/client';
 import type { MeSettings, SoundEffectItem } from '../../api/types';
+import { formatKbps, formatPercent, formatRtc, type RtcSnapshot } from '../../audio/rtcStats';
 import { SHORTCUT_ACTIONS, type ShortcutAction, type ShortcutMap } from '../../shortcuts';
 import { agoraDebugPreference } from '../../audio/agoraErrors';
 import { html, type SafeHtml } from '../html';
@@ -54,6 +55,7 @@ export type ApiHealthRow = {
   status: number;
   message: string;
   time: string;
+  count?: number;
 };
 
 export type ConnectionStatusReadout = {
@@ -65,12 +67,22 @@ export type ConnectionStatusReadout = {
   agoraDetail: string;
   /** Extras track sent bitrate+volume within the last 3 s (G-21). */
   extrasSending: boolean;
-  rtcRtt?: number;
-  rtcSendBitrate?: number;
-  rtcRecvBitrate?: number;
-  rtcDuration?: number;
-  rtcRemotes?: Array<{ uid: string; packetLoss: number; delay: number }>;
+  showRtcStats?: boolean;
+  rtc?: RtcSnapshot | null;
 };
+
+export function rtcStatsRows(rtc: RtcSnapshot): SafeHtml {
+  const row = (label: string, value: string) => html`<div class="profile-setting-row"><span>${label}</span><span>${value}</span></div>`;
+  return html`
+    ${row(t('rtcStatsRtt'), formatRtc(rtc.rtt, 'ms'))}
+    ${row(t('rtcStatsBitrate'), `↑${formatKbps(rtc.sendBitrate)} ↓${formatKbps(rtc.recvBitrate)}`)}
+    ${row(t('rtcStatsDuration'), formatRtc(rtc.duration, 's'))}
+    ${rtc.remotes.slice(0, 6).map((r) => row(
+      t('rtcStatsRemote', { uid: r.uid }),
+      `${t('rtcStatsLoss', { value: formatPercent(r.packetLoss) })} · ${formatRtc(r.delay, 'ms')}`,
+    ))}
+  `;
+}
 
 export function settingsView(
   config: ClubhouseConfig,
@@ -85,6 +97,7 @@ export function settingsView(
   connectionStatus: ConnectionStatusReadout | null = null,
   apiLogStats: { days: number; bytes: number } | null = null,
   aiNoiseSuppression = false,
+  hasRecordingsFolder = false,
 ): SafeHtml {
   return html`
     <div class="settings-v3" data-page="settings" data-nav-contains="api-config">
@@ -266,6 +279,7 @@ export function settingsView(
           <input type="checkbox" id="cfg-allow-recording" ${config.allowLocalRecording ? 'checked' : ''} />
           <span><strong>${t('allowLocalRecording')}</strong><br />${t('allowLocalRecordingHelp')}</span>
         </label>
+        ${hasRecordingsFolder ? html`<button class="btn btn-secondary" type="button" data-action="open-recordings-folder" style="margin-top:10px;">${t('openRecordingsFolder')}</button>` : ''}
         <label style="display:flex; align-items:flex-start; gap:8px; margin-top:16px; cursor:pointer;">
           <input type="checkbox" id="cfg-agora-debug" ${agoraDebugPreference() ? 'checked' : ''} />
           <span><strong>${t('verboseVoiceLog')}</strong><br />${t('verboseVoiceLogHelp')}</span>
@@ -281,14 +295,7 @@ export function settingsView(
           <div class="profile-setting-row"><span>${t('connectionStatusPubNub')}</span><span>${connectionStatus.pubnubConnected ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
           <div class="profile-setting-row"><span>${t('connectionStatusAgora')}</span><span>${connectionStatus.agoraDetail || (connectionStatus.agoraJoined ? t('connectionStatusAgoraJoined') : t('connectionStatusBad'))}</span></div>
           <div class="profile-setting-row"><span>${t('broadcastExtrasSending')}</span><span>${connectionStatus.extrasSending ? t('broadcastExtrasSendingOk') : t('broadcastExtrasSendingBad')}</span></div>
-          ${connectionStatus.rtcRtt != null ? html`
-            <div class="profile-setting-row"><span>${t('rtcStatsRtt')}</span><span>${String(connectionStatus.rtcRtt)} ms</span></div>
-            <div class="profile-setting-row"><span>${t('rtcStatsBitrate')}</span><span>↑${String(connectionStatus.rtcSendBitrate ?? 0)} ↓${String(connectionStatus.rtcRecvBitrate ?? 0)}</span></div>
-            <div class="profile-setting-row"><span>${t('rtcStatsDuration')}</span><span>${String(connectionStatus.rtcDuration ?? 0)} s</span></div>
-            ${(connectionStatus.rtcRemotes || []).slice(0, 6).map((r) => html`
-              <div class="profile-setting-row"><span>${t('rtcStatsRemote', { uid: r.uid })}</span><span>loss ${String(r.packetLoss)} · ${String(r.delay)} ms</span></div>
-            `)}
-          ` : ''}
+          ${connectionStatus.showRtcStats && connectionStatus.rtc ? html`<div data-rtc-stats>${rtcStatsRows(connectionStatus.rtc)}</div>` : ''}
         </div>
       </div>
       ` : ''}
@@ -306,7 +313,7 @@ export function settingsView(
           <div class="api-health-list" style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px;">
             ${apiHealth.slice(-12).reverse().map((row) => html`
               <div style="font-size:12px; border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
-                <div style="font-weight:600;">${row.endpoint} · ${row.method} · ${row.status}</div>
+                <div style="font-weight:600;">${row.endpoint} · ${row.method} · ${row.status}${row.count && row.count > 1 ? ` · ×${row.count}` : ''}</div>
                 <div style="color:var(--text-muted); margin-top:4px;">${row.time}</div>
                 <div style="margin-top:4px;">${row.message}</div>
               </div>

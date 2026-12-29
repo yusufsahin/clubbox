@@ -8,8 +8,9 @@ import { agoraVoice } from '../audio/agoraVoice.ts';
 import { setAgoraDebugEnabled } from '../audio/agoraErrors.ts';
 import { setLanguage, t } from '../i18n/index.ts';
 import { html, markup } from '../ui/html.ts';
-import { settingsView } from '../ui/views/settings.ts';
+import { rtcStatsRows, settingsView } from '../ui/views/settings.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
+import { syncRecordingPermission } from './roomCtl.ts';
 
 const GUIDELINES_KEY = 'clubbox-guidelines-accepted';
 const ADOPT_RETRY_MS = 2500;
@@ -292,7 +293,7 @@ export async function saveSettings(this: ClubboxApp) : Promise<void> {
       language,
     });
     audioEngine.setSimulateMeterOnFailure(isSandbox);
-    if (!allowLocalRecording) audioEngine.stopRecording();
+    syncRecordingPermission(this);
     this.syncClipArm();
     setLanguage(language);
     if (agoraAppId) agoraVoice.appId = agoraAppId;
@@ -466,6 +467,7 @@ export function renderSettingsView(this: ClubboxApp) {
     this.connectionStatus,
     this.apiLogStats,
     this.audioPrefs.aiNoiseSuppression === true,
+    !!electronAPI()?.openRecordingsFolder,
   );
 }
 
@@ -505,13 +507,7 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
   const rtc = agoraJoined ? agoraVoice.getRtcSnapshot() : null;
   this.rtcSnapshot = rtc;
   this.agoraNetworkQuality = agoraVoice.getNetworkQuality();
-  const rtcFields = rtc ? {
-    rtcRtt: rtc.rtt,
-    rtcSendBitrate: rtc.sendBitrate,
-    rtcRecvBitrate: rtc.recvBitrate,
-    rtcDuration: rtc.duration,
-    rtcRemotes: rtc.remotes,
-  } : {};
+  const rtcFields = { showRtcStats: rtc !== null, rtc };
   if (!api?.connectionStatus) {
     this.connectionStatus = {
       webSession: !!clubhouseClient.getConfig().webSession,
@@ -544,7 +540,12 @@ export async function refreshConnectionStatus(this: ClubboxApp): Promise<void> {
       && prev.agoraJoined === next.agoraJoined
       && prev.agoraDetail === next.agoraDetail
       && prev.extrasSending === next.extrasSending
+      && prev.showRtcStats === next.showRtcStats
     ) {
+      this.connectionStatus = next;
+      // Patch in place: a full re-render every second would drop unsaved settings.
+      const rows = rtc && this.currentTab === 'settings' ? document.querySelector('[data-rtc-stats]') : null;
+      if (rows && rtc) rows.innerHTML = markup(rtcStatsRows(rtc));
       return;
     }
     this.connectionStatus = next;

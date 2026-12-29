@@ -9,6 +9,8 @@ import { roomSync } from '../api/roomSync.ts';
 import { pendingSpeakerInvite } from '../api/speakerInvite.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { agoraVoice } from '../audio/agoraVoice.ts';
+import { clipEvidenceKeys } from '../audio/clipRules.ts';
+import { textPrompt } from '../ui/components/textPrompt.ts';
 import { AGORA_LEAVE_QUIT_CAP_MS, raceWithTimeout } from '../audio/agoraLifecycle.ts';
 import type { CHChannelDetail, CHChatMessage } from '../api/types.ts';
 import { t } from '../i18n/index.ts';
@@ -22,6 +24,15 @@ import { warnMusicHeadphones } from './studioCtl.ts';
 import { popView } from './viewStack.ts';
 
 const CHAT_POLL_MS = 15_000;
+
+type RejoinFlight = { generation: number; fresh: boolean; done: Promise<void> };
+const rejoinFlights = new WeakMap<ClubboxApp, RejoinFlight>();
+const RECORDING_QUIT_CAP_MS = 1500;
+const leaveFlights = new WeakMap<ClubboxApp, Promise<void>>();
+
+function inRoomSession(app: ClubboxApp, generation: number): boolean {
+  return app.roomSession.generation === generation && app.roomSession.inRoom && !!app.currentChannel;
+}
 
 function reportMicFailure(app: ClubboxApp): void {
   if (audioEngine.lastMicError === 'system') {
@@ -48,11 +59,14 @@ export async function handleLifecycleEvent(
   const action = String(payload?.action || '');
   if (action === 'suspend') {
     audioEngine.stopProStems(true);
-    audioEngine.stopRecording();
+    const wasRecording = audioEngine.getIsRecording();
+    const saved = audioEngine.stopRecording();
+    if (wasRecording) this.showToast(t('recordingSuspended'), '🔴');
     if (agoraVoice.getIsJoined()) {
       await agoraVoice.leave();
       this.audioConnected = false;
     }
+    await saved;
     return true;
   }
   if (action === 'resume') {
@@ -62,11 +76,15 @@ export async function handleLifecycleEvent(
     return true;
   }
   if (action === 'quit' || action === 'close') {
-    await raceWithTimeout(
-      this.leaveRoom({ silent: true }).catch(() => undefined),
-      AGORA_LEAVE_QUIT_CAP_MS,
-      undefined,
-    );
+    // Main finalizes the file itself if this runs out of time.
+    await Promise.all([
+      raceWithTimeout(audioEngine.stopRecording(), RECORDING_QUIT_CAP_MS, undefined),
+      raceWithTimeout(
+        this.leaveRoom({ silent: true }).catch(() => undefined),
+        AGORA_LEAVE_QUIT_CAP_MS,
+        undefined,
+      ),
+    ]);
     return true;
   }
   return true;
@@ -185,7 +203,7 @@ export function applyRoomUpdate(this: ClubboxApp, detail: CHChannelDetail) : voi
     if (typeof detail.is_replay_enabled === 'boolean') this.currentChannel.is_replay_enabled = detail.is_replay_enabled;
     if (typeof detail.is_clips_enabled === 'boolean') this.currentChannel.is_clips_enabled = detail.is_clips_enabled;
     if (detail.privacy_settings) this.currentChannel.privacy_settings = detail.privacy_settings;
-    if (!this.recordingAllowed()) { audioEngine.stopRecording(); audioEngine.stopProStems(true); }
+    syncRecordingPermission(this);
     this.syncClipArm();
     this.syncSelectedProfileFromRoom();
     this.maybeShowSpeakerInvite();
@@ -470,12 +488,14 @@ export async function setHandRaisePermission(this: ClubboxApp, mode: string): Pr
 export async function renameRoom(this: ClubboxApp): Promise<void> {
     if (!this.currentChannel || !this.isMeModerator()) return;
     if (!this.allowAction('set_channel_title')) return;
-    const next = window.prompt(t('renameRoomPrompt'), this.currentChannel.topic || '');
-    if (next == null) return;
+    const generation = this.roomSession.generation;
+    const next = await textPrompt({ title: t('renameRoomPrompt'), value: this.currentChannel.topic || '' });
+    if (next == null || !inRoomSession(this, generation) || !this.currentChannel || !this.isMeModerator()) return;
     const title = next.trim();
     if (!title || title === this.currentChannel.topic) return;
     try {
       await clubhouseClient.setChannelTitle(this.channelApiId(this.currentChannel), title);
+      if (!inRoomSession(this, generation) || !this.currentChannel) return;
       this.currentChannel = { ...this.currentChannel, topic: title };
       this.render();
       this.showToast(t('roomRenamed'), '✏️');
@@ -619,15 +639,21 @@ export async function setRoomVisibility(this: ClubboxApp, visibility: string): P
     if (visibility !== 'open' && visibility !== 'social') return;
     const endpoint = visibilityChangeEndpoint(visibility);
     if (!endpoint || !this.allowAction(endpoint)) return;
+    const generation = this.roomSession.generation;
     try {
       if (visibility === 'open') await clubhouseClient.makeChannelPublic(this.channelApiId(this.currentChannel));
       else await clubhouseClient.makeChannelSocial(this.channelApiId(this.currentChannel));
+      if (!inRoomSession(this, generation) || !this.currentChannel) return;
       this.currentChannel = {
         ...this.currentChannel,
         is_private: false,
         is_social_mode: visibility === 'social',
       };
+      if (visibility === 'social') madeSocial.add(this);
+      else madeSocial.delete(this);
+      this.syncClipArm();
       this.renderStage();
+      this.renderCockpit();
       this.showToast(t('roomVisibilityChanged'), '👁');
     } catch (err) {
       this.reportApiError(err);
@@ -702,11 +728,25 @@ export async function toggleHandRaise(this: ClubboxApp) {
     }
   }
 
-export function recordingAllowed(this: ClubboxApp) : boolean {
-    const channel = this.currentChannel;
-    if (!channel) return false;
+function canRecordNow(app: ClubboxApp): boolean {
+    const channel = app.currentChannel;
+    if (!channel || !app.roomSession.inRoom) return false;
     if (clubhouseClient.getConfig().allowLocalRecording !== true) return false;
     return channel.is_replay_enabled === true;
+  }
+
+export function recordingAllowed(this: ClubboxApp) : boolean {
+    return canRecordNow(this);
+  }
+
+/** Stop and keep an active recording once its permission is gone. */
+export function syncRecordingPermission(app: ClubboxApp): void {
+    if (!audioEngine.getIsRecording() && !audioEngine.hasProStems()) return;
+    if (!app.roomSession.inRoom || canRecordNow(app)) return;
+    audioEngine.stopProStems(true);
+    if (!audioEngine.getIsRecording()) return;
+    void audioEngine.stopRecording();
+    app.showToast(t('recordingRevoked'), '🔴');
   }
 
 export function syncRecBanner(this: ClubboxApp) : void {
@@ -717,24 +757,28 @@ export function syncRecBanner(this: ClubboxApp) : void {
   }
 
 export function toggleRecording(this: ClubboxApp) {
-    const starting = audioEngine.getRecordingPhase() === 'idle';
-    if (starting && audioEngine.hasProStems()) { this.showToast(t('proStemRecording'), ''); return; }
+    const state = audioEngine.getRecorderState();
+    if (state === 'starting' || state === 'stopping') return;
+    const starting = state === 'idle';
     if (starting && !this.recordingAllowed()) {
       const allowed = clubhouseClient.getConfig().allowLocalRecording === true;
       this.showToast(t(allowed ? 'recordingNeedsReplay' : 'recordingNeedsConsent'), '🔴');
       return;
     }
+    if (starting && audioEngine.hasProStems()) {
+      this.showToast(t('proStemRecording'), '');
+      return;
+    }
     if (starting && !window.confirm(t('recordingConfirm'))) return;
-    if (!starting) { audioEngine.stopRecording(); return; }
-    const channelId = this.currentChannel ? this.channelApiId(this.currentChannel) : null;
-    if (!channelId) return;
-    const canRecord = () => !!this.currentChannel && this.channelApiId(this.currentChannel) === channelId && this.recordingAllowed();
-    void audioEngine.startRecording(canRecord, recordingFilename(this.currentChannel?.topic));
+    audioEngine.toggleRecording(recordingFilename(this.currentChannel?.topic));
   }
+
+/** Room updates can still carry the old public audience after we made the room social. */
+const madeSocial = new WeakSet<ClubboxApp>();
 
 export function clipsAllowed(this: ClubboxApp) : boolean {
     const channel = this.currentChannel;
-    if (!channel) return false;
+    if (!channel || !this.roomSession.inRoom || madeSocial.has(this)) return false;
     return localClipAllowed({
       allowLocalRecording: clubhouseClient.getConfig().allowLocalRecording === true,
       replayEnabled: channel.is_replay_enabled === true,
@@ -756,19 +800,49 @@ export async function saveClip(this: ClubboxApp) : Promise<void> {
       this.showToast(t('clipUnavailable'), '✂');
       return;
     }
-    const blob = await audioEngine.saveClip();
-    if (!blob) {
-      this.showToast(t('clipEmpty'), '✂');
-      return;
+    if (clipSaves.has(this)) return;
+    clipSaves.add(this);
+    const generation = this.roomSession.generation;
+    const result = await audioEngine.saveClip().finally(() => clipSaves.delete(this));
+    if (!inRoomSession(this, generation) || !this.clipsAllowed()) return;
+    switch (result.kind) {
+      case 'too_short':
+        this.showToast(t('clipTooShort'), '✂');
+        return;
+      case 'empty':
+        this.showToast(t('clipEmpty'), '✂');
+        return;
+      case 'ok': {
+        const url = URL.createObjectURL(result.blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = recordingFilename(channel.topic, 'clip');
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        this.showToast(t('clipSaved', { seconds: Math.floor(result.seconds) }), '✂');
+        return;
+      }
+      default: {
+        const unreachable: never = result;
+        return unreachable;
+      }
     }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = recordingFilename(channel.topic, 'clip');
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-    this.showToast(t('clipSaved'), '✂');
   }
+
+const clipSaves = new WeakSet<ClubboxApp>();
+
+function logClipEvidence(channel: CHChannelDetail): void {
+  const config = clubhouseClient.getConfig();
+  if (config.useSandbox || config.requestLogging === false) return;
+  void electronAPI()?.appendApiLog?.({
+    endpoint: 'room_clip_flags',
+    status: 200,
+    ok: true,
+    bodyKeys: clipEvidenceKeys(channel),
+    kind: 'room-flags',
+    appVersion: config.appVersion,
+  })?.catch(() => undefined);
+}
 
 export function allowAction(this: ClubboxApp, endpoint: string) : boolean {
     if (!clubhouseClient.supports(endpoint)) {
@@ -818,8 +892,12 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       const joined = preset ?? await clubhouseClient.joinChannel(channelId);
       const committed = commitJoin(this.roomSession, generation);
       if (!committed) {
-        // Leave raced ahead of join — drop the server-side ghost presence.
-        if (!preset && clubhouseClient.supports('leave_channel')) {
+        // Leave raced ahead of join — drop the server-side ghost presence,
+        // unless the user has since chosen this same room again.
+        const wantedAgain = (this.joinInFlight && this.joiningChannelId === channelId)
+          || (this.roomSession.inRoom && !!this.currentChannel
+            && (this.channelApiId(this.currentChannel) === channelId || String(this.currentChannel.channel_id) === channelId));
+        if (!preset && !wantedAgain && clubhouseClient.supports('leave_channel')) {
           void clubhouseClient.leaveChannel(channelId).catch(() => undefined);
         }
         return;
@@ -875,7 +953,9 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
     if (this.roomSession.generation !== generation || !this.currentChannel) return;
     // Enter the stage UI immediately — do not wait for Agora (DNS hangs left the
     // Clubhouse session joined while the desktop still showed the hallway card).
+    madeSocial.delete(this);
     this.syncClipArm();
+    logClipEvidence(this.currentChannel);
     this.audioConnected = clubhouseClient.getConfig().useSandbox ? null : false;
     this.startRoomPresence(this.channelApiId(this.currentChannel));
     this.chatMessages = [];
@@ -949,8 +1029,27 @@ export async function renewAgoraToken(this: ClubboxApp): Promise<void> {
 
 /** After an Agora drop (24.2) or token did-expire (24.3): optionally refresh token, then rejoin. */
 export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean): Promise<void> {
-  if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
   const generation = this.roomSession.generation;
+  if (!inRoomSession(this, generation) || !this.me || clubhouseClient.getConfig().useSandbox) return;
+  // Resume, drop recovery and token expiry can fire together; a second join_channel gets us kicked.
+  const running = rejoinFlights.get(this);
+  const same = running?.generation === generation ? running : null;
+  if (same && (same.fresh || !freshToken)) return same.done;
+  const flight: RejoinFlight = {
+    generation,
+    fresh: freshToken,
+    done: (same ? same.done : Promise.resolve())
+      .then(() => runRejoin.call(this, generation, freshToken))
+      .finally(() => {
+        if (rejoinFlights.get(this) === flight) rejoinFlights.delete(this);
+      }),
+  };
+  rejoinFlights.set(this, flight);
+  return flight.done;
+}
+
+async function runRejoin(this: ClubboxApp, generation: number, freshToken: boolean): Promise<void> {
+  if (!inRoomSession(this, generation) || !this.currentChannel) return;
   try {
     if (freshToken) {
       const channelId = this.channelApiId(this.currentChannel);
@@ -980,7 +1079,7 @@ export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean
 }
 
 export async function connectRoomAudio(this: ClubboxApp, generation: number) : Promise<void> {
-    if (this.roomSession.generation !== generation || !this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+    if (!inRoomSession(this, generation) || !this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
     if (!this.me) {
       this.audioConnected = false;
       this.showToast(t('signInToHear'), '🔑');
@@ -1026,6 +1125,14 @@ export async function connectRoomAudio(this: ClubboxApp, generation: number) : P
   }
 
 export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer?: boolean } = {}) : Promise<void> {
+    const running = leaveFlights.get(this);
+    if (running) return running;
+    const done = runRelease.call(this, options).finally(() => leaveFlights.delete(this));
+    leaveFlights.set(this, done);
+    return done;
+  }
+
+async function runRelease(this: ClubboxApp, options: { skipServer?: boolean }) : Promise<void> {
     const channel = this.currentChannel;
     const channelId = channel ? this.channelApiId(channel) : null;
     this.privateVoice = false;
@@ -1047,9 +1154,8 @@ export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer
     this.closeSpeakerInvite(false);
     clubhouseClient.setHandRaised(false);
     audioEngine.stopProStems(true);
-    audioEngine.stopRecording();
+    void audioEngine.stopRecording();
     audioEngine.armClip(false);
-    await raceWithTimeout(audioEngine.waitForRecording(), 1200, undefined);
     audioEngine.stopMicrophone();
     audioEngine.releaseExternal();
     try {
@@ -1073,8 +1179,15 @@ export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer
   }
 
 export async function leaveRoom(this: ClubboxApp, options: { silent?: boolean; end?: boolean } = {}) {
+    const running = leaveFlights.get(this);
+    if (running) {
+      await running;
+      return;
+    }
     const channel = this.currentChannel;
     const hadRoom = !!channel;
+    const generation = this.roomSession.generation;
+    const releasedElsewhere = () => this.roomSession.generation !== generation;
     if (!hadRoom && !this.joinInFlight && !agoraVoice.getIsJoined() && !audioEngine.getIsRecording()) return;
     const myId = this.me?.user_id ?? clubhouseClient.getCurrentUserId();
     const closes = !!channel && myId != null && leaveClosesRoom(channel.users, myId);
@@ -1095,6 +1208,11 @@ export async function leaveRoom(this: ClubboxApp, options: { silent?: boolean; e
     if (plan.action === 'end_then_local' && channel) {
       try {
         await clubhouseClient.endChannel(this.channelApiId(channel));
+        // The end_channel echo may already have released this room.
+        if (releasedElsewhere()) {
+          await leaveFlights.get(this);
+          return;
+        }
         await this.releaseRoomLocally({ skipServer: true });
         this.afterRoomExit(hadRoom, options.silent === true, true);
         return;
@@ -1106,6 +1224,10 @@ export async function leaveRoom(this: ClubboxApp, options: { silent?: boolean; e
       this.showToast(t('availableInClubhouseApp'), '📱');
     }
 
+    if (releasedElsewhere()) {
+      await leaveFlights.get(this);
+      return;
+    }
     // Always best-effort leave_channel (never skipServer on Leave quietly).
     await this.releaseRoomLocally();
     this.afterRoomExit(hadRoom, options.silent === true, false);

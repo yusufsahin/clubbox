@@ -180,6 +180,8 @@ Rules:
 - Role changes from realtime events or API responses drive Agora `setClientRole` + publish/unpublish; muted by default after promotion.
 - Every transition is a pure function `next(state, event) → {state, effects[]}` with unit tests (TDD).
 
+**As built (2026-12-29):** the pure machine `src/domain/roomSession.ts`, `RoomEffectRunner` and `RoomSessionController` run only in BDD and unit tests. The app runs `src/app/roomCtl.ts` with the generation guards in `src/api/guards.ts`; `RealtimeRoomCoordinator` owns `active_ping` and `roomCtl` owns the chat fallback. Rejoins and leaves are single-flight. `tests/roomLifecycle.test.ts` covers this path.
+
 ---
 
 ## 5. Realtime
@@ -198,6 +200,7 @@ Rules:
 - Remote mute / speaking: Agora `user-info-updated` (`mute-audio` / `unmute-audio`), audio publish/unpublish, and `volume-indicator` — not PubNub (Phase 14.1).
 - SDK lazy-loaded on first room entry.
 - **Publish model (24.1b):** speakers publish the SDK mic track (raw capture, or a processed custom mic when a voice effect is applied — G-20) plus an optional second **extras** track. Extras come from `extrasCaptureMode`: external device id → SDK mic on that device; system-audio id → `createCustomAudioTrack` on the engine's broadcast-extras MediaStreamTrack; otherwise a lazy custom-dest that carries pads/music (G-19). `getSendStats()` records bytes/s per published track for the G-21 live check. Listeners publish nothing.
+- **Recording (33.4–33.10):** remote sources feed the record mix directly, so per-speaker volume and private listening do not affect recordings or clips. `src/audio/recorder.ts` owns the states idle → starting → recording → stopping. On desktop `electron/recordingWriter.cjs` appends to a `.webm.part` in `Music/Clubbox` and renames it when done; the main process finalizes on close, crash or reload and recovers leftovers at startup. The browser build still downloads.
 
 ---
 
@@ -249,7 +252,7 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-12 | Houses, events, notifications, replays absent | — | S3 | Closed in Task 11.7 — bundle house/replay/highlight routes + BDD; events/notifications via experimental GET |
 | G-13 | Mutation flags wrong for all in-bundle routes | webApiRoutes.json | S2 | Closed in 0fcb781 (10.2) |
 | G-14 | Sandbox implemented as if-branches + public `sandbox*` methods in the live client | client.ts (~1,140 lines) | S4 | Closed in 500df0a (11.1) |
-| G-15 | `main.ts` ~2,300 lines mixes state, timers, API calls, rendering | main.ts | S4 | Closed in 11.2 — `src/app/*Ctl.ts` + domain `roomSession`; `main.ts` bootstrap only |
+| G-15 | `main.ts` ~2,300 lines mixes state, timers, API calls, rendering | main.ts | S4 | Closed in 11.2 — `src/app/*Ctl.ts`; `main.ts` bootstrap only. The domain `roomSession` is test-only (see §4) |
 | G-16 | No log out | — | S3 | Closed in 66c8c22 (10.3 / ACC-3) |
 | G-17 | Discovery depends on the owner browsing; only 1 chunk scanned | recorder | S2 (process) | Closed in aab24e4 (11.0 bundle crawler) |
 | G-18 | Clubdeck-level studio features missing: chapters, paste link, audience search, keyword filters, mute everyone, ping multi-select | — | S3 | Closed in Task 11.5 — ping multi-select (RH-9); mute everyone was 11.3 |
@@ -258,6 +261,15 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-21 | Whether `createCustomAudioTrack` actually carries audio was never measured (older comment: custom tracks stayed silent); no `getLocalAudioStats` check | `agoraVoice.getSendStats` | S2 | Open — owner 24.1b / Phase 29 LIVE-CHECK (bytesSent > 0 while a pad plays) |
 | G-22 | PubNub disconnect reason not logged (`pubnub_status` only said "disconnected") | `pubnubClient.cjs` / main api-log | S2 | Closed in 024968d (26.1) — `http_<n>` / invalid_json / network / timeout / aborted |
 | G-23 | Sign-in window and popups used `sandbox:false` | `electron/main.cjs` / `windowPrefs.cjs` | S2 | Closed in cd49319 (27.1) — sandbox:true + shared prefs |
+| G-24 | Coordinator ran a second, unused chat poller that ignored the hidden-window pause | `realtimeRoomCoordinator.ts` | S2 | Closed in 33.2 |
+| G-25 | Overlapping rejoins and leaves sent duplicate `join_channel` / `leave_channel`; late events acted during a leave | `roomCtl.ts` | S2 | Closed in 33.2 — single-flight rejoin and leave |
+| G-26 | An active recording kept running after its permission was removed | `roomCtl.ts` | S2 | Closed in 33.3 |
+| G-27 | No known PubNub event reports replays being turned off mid-room; live, the change is seen only on a token-renewal `join_channel` | `realtime` | S2 | Open — needs a live observation; do not guess the event |
+| G-28 | Every room update wiped the clip buffer; clips ignored the 5–55 s rule | `audioEngine.ts`, `clip-processor.js` | S2 | Closed in 33.5 |
+| G-29 | Live clips never turn on: rooms send a numeric `clips_permission` with an unknown meaning | `roomCtl.ts` | S2 | Open — Q-33.5; values are logged as `room_clip_flags` |
+| G-30 | `window.prompt` does not exist in Electron, so chapters and renaming failed | `studioCtl.ts`, `roomCtl.ts`, `messagesCtl.ts` | S2 | Closed in 33.6 |
+| G-31 | API Health grew without limit and copy buttons were denied clipboard access | `apiHealth.ts`, `main.cjs` | S2 | Closed in 33.7 |
+| G-32 | Recordings lived in memory and were lost on close or crash | `recorder.ts`, `recordingWriter.cjs` | S2 | Closed in 33.10 |
 
 ### Phase 12 decisions (closed — not blockers)
 

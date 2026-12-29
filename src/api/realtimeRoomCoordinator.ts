@@ -30,6 +30,8 @@ export type RealtimeRoomCoordinatorDeps = {
   callbacks?: RealtimeRoomCallbacks;
   setInterval?: (fn: () => void, ms: number) => number;
   clearInterval?: (id: number) => void;
+  /** False when the owner runs the HTTP chat fallback itself. */
+  pollChat?: boolean;
 };
 
 const CHAT_POLL_MS = 15_000;
@@ -55,6 +57,7 @@ export class RealtimeRoomCoordinator {
   private readonly callbacks: RealtimeRoomCallbacks;
   private readonly setIntervalFn: (fn: () => void, ms: number) => number;
   private readonly clearIntervalFn: (id: number) => void;
+  private readonly pollChat: boolean;
   private chatTimer: number | null = null;
   private pingTimer: number | null = null;
   private unsubMessage: (() => void) | null = null;
@@ -68,6 +71,7 @@ export class RealtimeRoomCoordinator {
     this.hub = deps.hub;
     this.myUserId = deps.myUserId;
     this.callbacks = deps.callbacks ?? {};
+    this.pollChat = deps.pollChat !== false;
     this.setIntervalFn = deps.setInterval ?? ((fn, ms) => {
       if (typeof window === 'undefined') return 0;
       return window.setInterval(fn, ms);
@@ -214,7 +218,7 @@ export class RealtimeRoomCoordinator {
   }
 
   async refreshChat(): Promise<void> {
-    if (!this.channel) return;
+    if (!this.channel || !this.pollChat) return;
     if (!this.client.supports('get_channel_messages')) return;
     const channelId = this.channel.channel || String(this.channel.channel_id);
     const chat = await this.client.getChannelMessages(channelId);
@@ -222,7 +226,7 @@ export class RealtimeRoomCoordinator {
   }
 
   syncChatPolling(): void {
-    const open = this.shouldPollChat();
+    const open = this.pollChat && this.shouldPollChat();
     if (!open) {
       this.stopChatPolling();
       return;

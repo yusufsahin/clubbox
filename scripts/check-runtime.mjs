@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { URL, pathToFileURL } from 'node:url';
 
 // Keep the project policy in package.json; the supported range grammar here
-// is deliberately limited to caret ranges of stable, complete versions.
+// is deliberately limited to caret and >= ranges of stable, complete versions.
 const { engines } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 function parseVersion(value) {
@@ -18,12 +18,15 @@ export function supportsNode(version, range = engines.node) {
   if (!actual) return false;
   const clauses = range.split('||').map((clause) => clause.trim());
   // Fail closed on an unsupported policy rather than silently accepting it.
-  const minimums = clauses.map((clause) => clause.startsWith('^') ? parseVersion(clause.slice(1)) : null);
-  if (minimums.some((minimum) => !minimum || minimum[0] === 0)) {
-    throw new Error('Unsupported Node engine policy; update runtime check.');
-  }
-  return minimums.some(([major, minor, patch]) =>
-    actual[0] === major && (actual[1] > minor || (actual[1] === minor && actual[2] >= patch)));
+  const ranges = clauses.map((clause) => {
+    const match = /^(\^|>=)(.+)$/.exec(clause);
+    const minimum = match ? parseVersion(match[2]) : null;
+    if (!minimum || minimum[0] === 0) throw new Error('Unsupported Node engine policy; update runtime check.');
+    return { minimum, open: match[1] === '>=' };
+  });
+  return ranges.some(({ minimum: [major, minor, patch], open }) =>
+    (open && actual[0] > major)
+    || (actual[0] === major && (actual[1] > minor || (actual[1] === minor && actual[2] >= patch))));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

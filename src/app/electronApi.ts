@@ -1,6 +1,8 @@
 import type { PubNubSubscribeParams, RealtimeHubStatus } from '../api/realtimeHub.ts';
 import type { ShortcutMap } from '../shortcuts.ts';
 
+export type RecordingReply = { ok: boolean; reason?: string; id?: string; name?: string };
+
 export type ElectronAPI = {
   isElectron: boolean;
   platform?: string;
@@ -23,9 +25,6 @@ export type ElectronAPI = {
   pubnubUnsubscribe?: () => Promise<{ ok: boolean }>;
   pubnubSetPaused?: (paused: boolean) => Promise<{ ok: boolean }>;
   ensureRealtimeConfig?: () => Promise<{ ok: boolean; reason?: string; hasKeys?: boolean }>;
-  recordingOpen?: (name: string) => Promise<{ ok: boolean; id?: string; cancelled?: boolean }>;
-  recordingAppend?: (id: string, data: ArrayBuffer) => Promise<{ ok: boolean }>;
-  recordingFinish?: (id: string, complete: boolean) => Promise<{ ok: boolean; savedName?: string }>;
   connectionStatus?: () => Promise<{
     ok: boolean;
     webSession?: boolean;
@@ -58,6 +57,12 @@ export type ElectronAPI = {
     promotions?: string[];
     failures?: Array<{ endpoint: string; status: number; error?: string; bodyKeys?: string[] }>;
   }>;
+  recordingStart?: (name: string) => Promise<RecordingReply>;
+  recordingAppend?: (id: string, seq: number, chunk: Uint8Array) => Promise<RecordingReply>;
+  recordingChapters?: (id: string, text: string) => Promise<RecordingReply>;
+  recordingFinish?: (id: string) => Promise<RecordingReply>;
+  recordingRecovered?: () => Promise<{ ok: boolean; names?: string[] }>;
+  openRecordingsFolder?: () => Promise<RecordingReply>;
   /** Main → renderer lifecycle (quit/close/suspend/resume). Return false only on hard failure. */
   onLifecycle?: (callback: (payload: { action?: string }) => boolean | void | Promise<boolean | void>) => () => void;
 };

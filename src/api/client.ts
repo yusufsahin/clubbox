@@ -693,8 +693,7 @@ export class ClubhouseApiClient {
 
   /** Used by BDD / api:docs-style promotion after a logged 2xx. */
   public promoteFromRequestLog(endpoint: string): boolean {
-    const hit = this.health.requestLog.find((entry) => entry.endpoint === endpoint && entry.status >= 200 && entry.status < 300);
-    if (!hit) return false;
+    if (!this.health.hasSucceeded(endpoint)) return false;
     void this.updateConfig({
       evidenceOverrides: { ...this.config.evidenceOverrides, [endpoint]: 'observed' },
     });

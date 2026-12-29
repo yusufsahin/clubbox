@@ -195,13 +195,21 @@ test('sandbox studio path: join, hand, pad, chat, leave, messages, theme', async
   }
 });
 
-test.describe('packaged', () => {
-  test.skip(process.platform !== 'win32', 'packaged smoke is Windows-only');
+function packagedPaths(): { exe: string; asar: string } {
+  const release = path.join(process.cwd(), '../clubdeck-app/release');
+  if (process.platform === 'darwin') {
+    const contents = path.join(release, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Clubbox.app', 'Contents');
+    return { exe: path.join(contents, 'MacOS', 'Clubbox'), asar: path.join(contents, 'Resources', 'app.asar') };
+  }
+  const unpacked = path.join(release, 'win-unpacked');
+  return { exe: path.join(unpacked, 'Clubbox.exe'), asar: path.join(unpacked, 'resources', 'app.asar') };
+}
 
-  test('win-unpacked starts', async () => {
-    const unpacked = path.join(process.cwd(), '../clubdeck-app/release/win-unpacked');
-    const exe = path.join(unpacked, 'Clubbox.exe');
-    const asar = path.join(unpacked, 'resources/app.asar');
+test.describe('packaged', () => {
+  test.skip(!['win32', 'darwin'].includes(process.platform), 'packaged smoke covers Windows and macOS');
+
+  test('packaged app starts @packaged', async () => {
+    const { exe, asar } = packagedPaths();
     expect(fs.existsSync(asar)).toBe(true);
 
     const userData = tempUserData();
@@ -225,6 +233,8 @@ test.describe('packaged', () => {
       }
     }
     if (!app) {
+      console.log('[packaged] fallback: electron + app.asar, the packaged executable did not start');
+      test.info().annotations.push({ type: 'fallback', description: 'electron + app.asar' });
       const electronPath = require('electron') as string;
       app = await electron.launch({
         executablePath: electronPath,

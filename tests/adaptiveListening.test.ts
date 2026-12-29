@@ -75,7 +75,8 @@ test('leveling changes only monitor gain, preserves manual volume, focus, and mu
   assert.ok(a.focusGain.gain.value < 0.32);
   assert.equal(b.focusGain.gain.value, 1);
   assert.equal(a.gain.gain.value, 0.6);
-  assert.deepEqual([...a.gain.connections], [record, a.focusGain]);
+  assert.ok(a.source.connections.has(record));
+  assert.deepEqual([...a.gain.connections], [a.focusGain]);
   assert.deepEqual([...a.focusGain.connections], [monitor]);
   engine.setFocusedRemote('1');
   assert.equal(b.focusGain.gain.value, 0.125);
@@ -86,7 +87,7 @@ test('leveling changes only monitor gain, preserves manual volume, focus, and mu
   assert.equal(a.focusGain.gain.value, 1);
   assert.equal(b.focusGain.gain.value, 0.125);
   assert.equal(a.gain.gain.value, 0);
-  assert.deepEqual([...a.source.connections], [a.gain]);
+  assert.deepEqual([...a.source.connections], [a.gain, record]);
   assert.equal(internal.listeningTimer, null);
 }));
 

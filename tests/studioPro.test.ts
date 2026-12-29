@@ -80,7 +80,8 @@ test('revocation discards all stems and releases capture',()=>stemFixture(async(
   FakeRecorder.items[0].send('old');allowed=false;FakeRecorder.items[0].send('boundary');assert.deepEqual(await capture.done,{status:'revoked',files:[]});assert.equal(stopped(),1);
 }));
 test('existing mixed recording and separate stems are mutually exclusive',async()=>{
-  const engine=new AudioEngine();Object.assign(engine,{stemCapture:{}});assert.equal(await engine.startRecording(()=>true),false);
+  const engine=new AudioEngine();Object.assign(engine,{stemCapture:{}});assert.equal(engine.startRecording('a'),false);assert.equal(engine.toggleRecording('a'),false);assert.equal(engine.getRecorderState(),'idle');
+  const busy=new AudioEngine();Object.assign(busy,{ctx:{state:'running'},remoteNodes:new Map([['1',{source:{}}]]),recorder:{state:'recording'}});assert.equal(busy.startProStems([{key:'1',label:'a'}],()=>true),null);
 });
 
 

@@ -1,4 +1,6 @@
 import type { SoundEffectItem } from '../api/types';
+import { MemorySink, Recorder, type RecorderState, type RecordingEvent, type RecordingSink } from './recorder';
+import { validateClipDurationSeconds, type ClipResult } from './clipRules';
 import { createVoiceEffectChain, panForUid, type EffectChain } from './effectChain';
 import { externalInputConstraints, SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
 import {
@@ -23,10 +25,8 @@ import {
 import { encodeStereoWav } from './wav';
 import { nextListeningGain } from './adaptiveListening';
 import { createStudioChain, readStudioDsp, sanitizeStudioDsp, spatialPan, type StudioChain, type StudioDspSettings } from './studioDsp';
-import { RecordingQueue, MAX_MEMORY_RECORD } from './recordingQueue';
 import { advanceDuckHold, createProNode, proEnabled, readPro, sanitizePro, type ProSettings, type DuckHold } from './studioPro';
 import { StemCapture, MAX_STEMS } from './stemCapture';
-import { electronAPI } from '../app/electronApi';
 
 type RemoteAudioNodes = {
   source: MediaStreamAudioSourceNode;
@@ -86,10 +86,17 @@ export class AudioEngine {
   private clipNode: AudioWorkletNode | null = null;
   private clipReady: Promise<boolean> | null = null;
   private clipArmed = false;
-  private mediaRecorder: MediaRecorder | null = null;
-  private recordingPhase: 'idle' | 'starting' | 'recording' | 'stopping' = 'idle';
-  private recordingGeneration = 0;
-  private recordingDone: Promise<void> = Promise.resolve();
+  private clipEpoch = 0;
+  private recordingSinkFactory: ((onFailure: () => void) => RecordingSink) | null = null;
+  private recorder = new Recorder({
+    prepare: () => {
+      const ctx = this.initContextIfNeeded();
+      return ctx.state === 'suspended' ? ctx.resume() : undefined;
+    },
+    createMediaRecorder: () => new MediaRecorder(this.recorderDest!.stream, { mimeType: 'audio/webm;codecs=opus' }),
+    createSink: (onFailure) => (this.recordingSinkFactory ? this.recordingSinkFactory(onFailure) : new MemorySink()),
+    emit: (event) => this.onRecordingCallbacks.forEach((cb) => cb(event)),
+  });
   private remoteNodes = new Map<string, RemoteAudioNodes>();
   private roomHeard = true;
   private focusedRemoteUid: string | null = null;
@@ -107,7 +114,6 @@ export class AudioEngine {
   private isMuted: boolean = true;
   private isMusicMode: boolean = false;
   private monitorEnabled: boolean = false;
-  private isRecording: boolean = false;
   private simulateMeterOnFailure = false;
   private soundpadVolume: number = 0.8;
   private soundpadVolumeBeforeDuck: number | null = null;
@@ -116,7 +122,7 @@ export class AudioEngine {
   public lastMicConstraints: MediaTrackConstraints | null = null;
 
   private onVolumeChangeCallbacks: ((level: number) => void)[] = [];
-  private onRecordingStateCallbacks: ((isRecording: boolean, blobUrl?: string, result?: { savedName?: string; error?: boolean }) => void)[] = [];
+  private onRecordingCallbacks: ((event: RecordingEvent) => void)[] = [];
   private animationFrameId: number | null = null;
   private micStartPromise: Promise<boolean> | null = null;
   private activeVoices = new Set<AudioScheduledSourceNode>();
@@ -508,26 +514,34 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = this.heardGain(key);
     source.connect(gain);
-    // Preserve the existing volume/recording semantics; focus is monitor-only.
-    gain.connect(this.recordMix!);
+    // Recording bypasses listening volume, room mute and spatial pan (RL-11).
+    source.connect(this.recordMix!);
     const focusGain = ctx.createGain();
-    gain.connect(focusGain);
-    let panner: StereoPannerNode | null = null;
-    if (this.spatialAudioEnabled && typeof ctx.createStereoPanner === 'function') {
-      panner = ctx.createStereoPanner();
-      panner.pan.value = spatialPan(panForUid(key), this.studioSettings.spatialWidth);
-      focusGain.connect(panner);
-      panner.connect(this.masterGain!);
-    } else {
-      focusGain.connect(this.masterGain!);
-    }
-    this.remoteNodes.set(key, { source, gain, focusGain, panner });
     focusGain.gain.value = this.focusMultiplier(key);
+    gain.connect(focusGain);
+    const nodes: RemoteAudioNodes = { source, gain, focusGain, panner: null };
+    this.wireListening(key, nodes);
+    this.remoteNodes.set(key, nodes);
     if (this.adaptiveListening) {
-      this.attachListeningMeter(this.remoteNodes.get(key)!);
+      this.attachListeningMeter(nodes);
       this.syncListeningTimer();
     }
     if (key === this.focusedRemoteUid) this.refreshFocusGains();
+  }
+
+  private wireListening(key: string, nodes: RemoteAudioNodes): void {
+    const ctx = this.ctx!;
+    this.safeDisconnect(nodes.focusGain);
+    this.safeDisconnect(nodes.panner);
+    nodes.panner = null;
+    if (this.spatialAudioEnabled && typeof ctx.createStereoPanner === 'function') {
+      nodes.panner = ctx.createStereoPanner();
+      nodes.panner.pan.value = spatialPan(panForUid(key), this.studioSettings.spatialWidth);
+      nodes.focusGain.connect(nodes.panner);
+      nodes.panner.connect(this.masterGain!);
+    } else {
+      nodes.focusGain.connect(this.masterGain!);
+    }
   }
 
   public removeRemoteTrack(uid: string | number): void {
@@ -871,16 +885,16 @@ export class AudioEngine {
   public getProRouting() {
     return {mic:this.getDoctorState().mic, monitor:this.monitorEnabled, external:this.isExternalActive(), externalMonitor:this.externalMonitor,
       externalMuted:this.externalMuted, externalVolume:this.externalVolume, duck:this.externalDuckEnabled, duckDb:this.externalDuckDb,
-      remoteCount:this.remoteNodes.size, roomHeard:this.roomHeard, recording:this.recordingPhase, stems:!!this.stemCapture};
+      remoteCount:this.remoteNodes.size, roomHeard:this.roomHeard, recording:this.recorder.state, stems:!!this.stemCapture};
   }
 
   public getProStemKeys():string[] { return [...this.remoteNodes.keys()].sort(); }
   public startProStems(speakers: {key:string;label:string}[], allowed:()=>boolean): StemCapture|null {
-    if(!this.ctx || this.ctx.state!=='running' || this.recordingPhase!=='idle' || this.stemCapture || !allowed() || speakers.length<1 || speakers.length>MAX_STEMS)return null;
+    if(!this.ctx || this.ctx.state!=='running' || this.recorder.state!=='idle' || this.stemCapture || !allowed() || speakers.length<1 || speakers.length>MAX_STEMS)return null;
     const keys=speakers.map(s=>s.key).sort();
     if(new Set(keys).size!==keys.length || JSON.stringify(keys)!==JSON.stringify(this.getProStemKeys()))return null;
-    const graph=speakers.map(s=>({key:s.key,label:s.label,node:this.remoteNodes.get(s.key)!.gain}));
-    const valid=()=>allowed() && graph.every(s=>this.remoteNodes.get(s.key)?.gain===s.node) && JSON.stringify(keys)===JSON.stringify(this.getProStemKeys());
+    const graph=speakers.map(s=>({key:s.key,label:s.label,node:this.remoteNodes.get(s.key)!.source}));
+    const valid=()=>allowed() && graph.every(s=>this.remoteNodes.get(s.key)?.source===s.node) && JSON.stringify(keys)===JSON.stringify(this.getProStemKeys());
     const capture=new StemCapture(valid);this.stemCapture=capture;
     void capture.done.then(()=>{if(this.stemCapture===capture)this.stemCapture=null;});
     return capture.start(this.ctx,graph)?capture:null;
@@ -946,13 +960,7 @@ export class AudioEngine {
   public setSpatialAudioEnabled(enabled: boolean): void {
     if (this.spatialAudioEnabled === enabled) return;
     this.spatialAudioEnabled = enabled;
-    const snapshot = [...this.remoteNodes.entries()].map(([uid, nodes]) => {
-      const tracks = nodes.source.mediaStream.getAudioTracks();
-      return { uid, track: tracks[0] };
-    });
-    for (const { uid, track } of snapshot) {
-      if (track) this.addRemoteTrack(uid, track);
-    }
+    for (const [uid, nodes] of this.remoteNodes) this.wireListening(uid, nodes);
   }
 
   public getSpatialAudioEnabled(): boolean {
@@ -1756,154 +1764,94 @@ export class AudioEngine {
   }
 
   public armClip(armed: boolean): void {
+    if (armed === this.clipArmed) return;
     this.clipArmed = armed;
+    this.clipEpoch += 1;
     if (!armed && !this.ctx) return;
     this.initContextIfNeeded();
     void this.clipReady?.then((ready) => {
       if (!ready) return;
-      this.clipNode?.port.postMessage(armed ? 'arm' : 'disarm');
+      this.clipNode?.port.postMessage(this.clipArmed ? 'arm' : 'disarm');
     });
   }
 
-  public saveClip(): Promise<Blob | null> {
+  public saveClip(): Promise<ClipResult> {
     this.initContextIfNeeded();
+    const epoch = this.clipEpoch;
+    const empty: ClipResult = { kind: 'empty' };
     const ready = this.clipReady ?? Promise.resolve(false);
     return ready.then((ok) => {
       const node = this.clipNode;
-      if (!ok || !node) return null;
-      return new Promise<Blob | null>((resolve) => {
-        const finish = (blob: Blob | null) => {
+      if (!ok || !node) return empty;
+      return new Promise<ClipResult>((resolve) => {
+        const finish = (result: ClipResult) => {
+          window.clearTimeout(timer);
           node.port.removeEventListener('message', onMessage);
-          resolve(blob);
+          resolve(result);
         };
         const onMessage = (event: MessageEvent<{ type?: string; sampleRate?: number; left?: Float32Array; right?: Float32Array }>) => {
           if (event.data?.type !== 'clip' || !event.data.left || !event.data.right || !event.data.sampleRate) return;
-          if (event.data.left.length < event.data.sampleRate / 5) {
-            finish(null);
+          const { left, right, sampleRate } = event.data;
+          if (epoch !== this.clipEpoch || !this.clipArmed || left.length === 0) {
+            finish(empty);
             return;
           }
-          finish(encodeStereoWav(event.data.left, event.data.right, event.data.sampleRate));
+          const seconds = left.length / sampleRate;
+          const problem = validateClipDurationSeconds(seconds);
+          if (problem) {
+            finish(problem === 'too_short' ? { kind: 'too_short' } : empty);
+            return;
+          }
+          finish({ kind: 'ok', blob: encodeStereoWav(left, right, sampleRate), seconds });
         };
         node.port.addEventListener('message', onMessage);
+        const timer = window.setTimeout(() => finish(empty), 2000);
         node.port.postMessage('dump');
-        window.setTimeout(() => finish(null), 2000);
       });
     });
   }
 
   // --- Stage Recording ---
 
-  public getRecordingPhase(): 'idle' | 'starting' | 'recording' | 'stopping' { return this.recordingPhase; }
-
-  public async startRecording(canRecord: () => boolean = () => false, suggestedName = 'clubbox-recording.webm'): Promise<boolean> {
-    if (this.recordingPhase !== 'idle' || this.stemCapture || !canRecord()) return false;
-    const generation = ++this.recordingGeneration;
-    this.recordingPhase = 'starting';
-    const api = typeof window === 'undefined' ? null : electronAPI();
-    let native = false;
-    let nativeId: string | undefined;
-    const chunks: Blob[] = [];
-    let bytes = 0;
-    let failed = false;
-    let resolveDone: () => void = () => undefined;
-    try {
-      if (!this.recorderDest) this.initContextIfNeeded();
-      if (!this.recorderDest) throw new Error('recording unavailable');
-      if (api?.isElectron) {
-        if (!api.recordingOpen || !api.recordingAppend || !api.recordingFinish) throw new Error('recording bridge unavailable');
-        const opened = await api.recordingOpen(suggestedName);
-        if (!opened.ok || !opened.id) {
-          if (opened.cancelled) return false;
-          throw new Error('recording open failed');
-        }
-        native = true; nativeId = opened.id;
-      }
-      if (generation !== this.recordingGeneration || !canRecord()) {
-        if (nativeId) await api?.recordingFinish?.(nativeId, false);
-        return false;
-      }
-      const recorder = new MediaRecorder(this.recorderDest.stream, { mimeType: 'audio/webm;codecs=opus' });
-      this.mediaRecorder = recorder;
-      const queue = new RecordingQueue(async blob => {
-        if (native && nativeId) {
-          const result = await api!.recordingAppend!(nativeId, await blob.arrayBuffer());
-          if (!result.ok) throw new Error('recording write failed');
-        } else {
-          if (bytes + blob.size > MAX_MEMORY_RECORD) throw new Error('recording memory limit');
-          bytes += blob.size; chunks.push(blob);
-        }
-      });
-      this.recordingDone = new Promise<void>(resolve => { resolveDone = resolve; });
-      let finalized = false;
-      const finish = async () => {
-        if (finalized) return;
-        finalized = true;
-        this.recordingPhase = 'stopping';
-        let blobUrl: string | undefined;
-        let savedName: string | undefined;
-        try {
-          const clean = await queue.finish() && !failed;
-          if (native && nativeId) {
-            const result = await api!.recordingFinish!(nativeId, clean);
-            if (clean && result.ok) savedName = result.savedName;
-            else failed = true;
-          } else if (clean && chunks.length) blobUrl = URL.createObjectURL(new Blob(chunks, { type: 'audio/webm' }));
-          else failed = true;
-        } catch { failed = true; }
-        finally {
-          chunks.length = 0; this.mediaRecorder = null;
-          this.recordingPhase = 'idle'; this.isRecording = false; resolveDone();
-          this.notifyRecordingState(false, blobUrl, { savedName, error: failed });
-          if (blobUrl) window.setTimeout(() => URL.revokeObjectURL(blobUrl!), 60_000);
-        }
-      };
-      recorder.ondataavailable = e => {
-        // Drop uncertain boundary data rather than record beyond a revoked permission.
-        if (!canRecord()) { failed = true; this.stopRecording(); return; }
-        if (!queue.enqueue(e.data) || queue.hasFailed()) { failed = true; this.stopRecording(); }
-      };
-      recorder.onerror = () => { failed = true; this.stopRecording(); };
-      recorder.onstop = () => { void finish(); };
-      recorder.start(1000);
-      this.recordingPhase = 'recording'; this.isRecording = true;
-      this.notifyRecordingState(true);
-      return true;
-    } catch {
-      if (nativeId) await api?.recordingFinish?.(nativeId, false).catch(() => undefined);
-      this.mediaRecorder = null; this.isRecording = false;
-      this.recordingPhase = 'idle';
-      resolveDone();
-      this.notifyRecordingState(false, undefined, { error: true });
-      return false;
-    } finally {
-      if (this.recordingPhase === 'starting') this.recordingPhase = 'idle';
-    }
+  public setRecordingSink(factory: ((onFailure: () => void) => RecordingSink) | null): void {
+    this.recordingSinkFactory = factory;
   }
 
-  public stopRecording(): void {
-    if (this.recordingPhase === 'starting') { ++this.recordingGeneration; return; }
-    const recorder = this.mediaRecorder;
-    if (recorder && recorder.state !== 'inactive' && this.recordingPhase !== 'stopping') {
-      this.recordingPhase = 'stopping';
-      try { recorder.stop(); } catch { /* An inactive recorder should already have queued its stop event. */ }
-    }
+  public saveRecordingChapters(text: string): void {
+    this.recorder.writeChapters(text);
   }
 
-  public async waitForRecording(): Promise<void> { await this.recordingDone; }
-
-  private notifyRecordingState(active: boolean, url?: string, result?: { savedName?: string; error?: boolean }): void {
-    for (const cb of this.onRecordingStateCallbacks) {
-      try { cb(active, url, result); } catch { /* UI listeners must not affect recording finalization. */ }
-    }
+  public startRecording(name = ''): boolean {
+    if (this.stemCapture) return false;
+    return this.recorder.start(name);
   }
 
-  public onRecordingState(cb: (isRecording: boolean, blobUrl?: string, result?: { savedName?: string; error?: boolean }) => void): () => void {
-    this.onRecordingStateCallbacks.push(cb);
-    return () => { this.onRecordingStateCallbacks = this.onRecordingStateCallbacks.filter(c => c !== cb); };
+  public stopRecording(): Promise<void> {
+    return this.recorder.stop();
+  }
+
+  public toggleRecording(name = ''): boolean {
+    if (this.stemCapture) return false;
+    return this.recorder.toggle(name);
+  }
+
+  public onRecordingEvent(cb: (event: RecordingEvent) => void): () => void {
+    this.onRecordingCallbacks.push(cb);
+    return () => {
+      this.onRecordingCallbacks = this.onRecordingCallbacks.filter((c) => c !== cb);
+    };
   }
 
   public getIsRecording(): boolean {
-    return this.isRecording;
+    return this.recorder.active;
+  }
+
+  public getRecorderState(): RecorderState {
+    return this.recorder.state;
+  }
+
+  public getRecordingSeconds(): number {
+    return this.recorder.elapsedSeconds();
   }
 }
 

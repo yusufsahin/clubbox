@@ -1,176 +1,115 @@
-# Clubbox Studio Pro V3.1
+# Clubbox
+### Desktop studio for Clubhouse
 
-**Clubhouse için masaüstü ses stüdyosu — sosyal ses, gelişmiş dinleme ve yayın araçları.**
+**Unofficial — not affiliated with Clubhouse or clubdeck.app.**
 
-[![Studio Pro branch](https://img.shields.io/badge/branch-studio--pro--v3-28654b)](https://github.com/yusufsahin/clubbox/tree/feature/studio-pro-v3) [![Preview](https://img.shields.io/badge/status-preview-8a692f)](https://github.com/yusufsahin/clubbox/releases)
+## Status
 
-Clubbox'ın mevcut sosyal ses deneyimini koruyan, oda arayüzünü ve yerel stüdyo araçlarını genişleten geliştirme dalı. Temel uygulama sürümü **2.4.14**, arayüz ve özellik paketi **Studio Pro V3.1**. Bu dal henüz kararlı ana sürüm değildir.
+Personal, non-commercial, unofficial. Not affiliated with Clubhouse. Use at your own risk; it may violate the Clubhouse Community Guidelines (Scraping and Other Commercial Exploitation).
 
-> Clubbox resmi bir Clubhouse istemcisi değildir; Clubhouse veya Clubdeck ile bağlantılı değildir. Kullanım ve kayıt işlemleri ilgili platform kuralları, kişisel gizlilik ve katılımcı izinlerine tabidir. Ana proje ve özgün dokümantasyon: [yusufsahin/clubbox — main](https://github.com/yusufsahin/clubbox/tree/main).
+Clubbox is an unofficial desktop studio for Clubhouse. Built with **Electron, Vite, TypeScript, and the Web Audio API**, it gives creators, hosts, musicians, and podcasters broadcast tools on the desktop.
 
-## Ekran görüntüleri
+---
 
-### Koridor / Hallway
+## 🚀 Key Features
 
-![Clubbox V3 açık tema, oda listesi ve filtre paneli](docs/studio-pro/screenshots/hallway-light.png)
+* **🎛️ Audio Cockpit & Stage Grid:**
+  * Real-time speaker grid with dynamic glowing speaking detection rings.
+  * Moderator crowns, mute status indicators, and attendee hand-raise queue.
+  * One-click stage promotions (`Invite to Stage`).
+* **🔊 Low-Latency Soundboard Sampler:**
+  * Instant Web Audio synthesizers: **Applause, Airhorn, Rimshot/Drums, Bell Ding, Laugh Track, Sci-Fi Zap**.
+  * Custom sound file upload support (`.mp3`, `.wav`) directly to hotkey slots.
+  * Soundpad master volume fader and global keyboard triggers (`1` - `6`).
+* **🎵 Stereo Music Mode (48 kHz):**
+  * Bypasses aggressive platform echo cancellation and noise suppression algorithms for crisp musical performance and DJ streaming.
+* **🎙️ Live VU Meter & Push-to-Talk / Mute Toggle:**
+  * Real-time audio analysis with smooth gain ramping (no audio pops).
+  * Quick hotkey: `Spacebar` for instant mute/unmute.
+* **🔴 Stage Audio Recorder (Podcaster Mode):**
+  * One-click stage recording using the `MediaRecorder` API (`R` hotkey). The desktop app saves to `Music/Clubbox`.
+  * Saves and downloads studio-grade Opus/WebM audio files ready for podcast distribution.
+* **🎚️ Studio Pro:**
+  * Speaker focus, adaptive listening, microphone calibration, Audio Doctor, monitor EQ and compression, and beta per-speaker recordings. See the [Studio Pro guide](docs/studio-pro/README.md).
+* **🛡️ Live session + Sandbox:**
+  * **Live:** the desktop app uses a Clubhouse web session after you sign in on the official page.
+  * **Sandbox Mode:** Interactive simulated stages, speakers, and audience events for local testing.
 
-### Oda, sahne ve el kaldırma
+---
 
-![Clubbox V3.1 koyu tema, moderatörler, konuşmacılar, kalkan eller ve sohbet](docs/studio-pro/screenshots/stage-dark.png)
+## 📡 Clubhouse API Reference & Reverse Engineering
 
-<details>
-<summary>Diğer tema görünümleri</summary>
+Clubhouse utilizes an undocumented REST API located at `https://www.clubhouseapi.com/api/` paired with **Agora RTC** for live audio streaming.
 
-![Koyu tema koridor](docs/studio-pro/screenshots/hallway-dark.png)
-
-![Açık tema sahne](docs/studio-pro/screenshots/stage-light.png)
-
-</details>
-
-Görseller, V3/V3.1 uygulama şablonlarının Chromium üzerinde kurgusal Sandbox oda verileriyle alınan önizlemeleridir. Gerçek Clubhouse hesabı veya birleşim sonrası native kurulum ekranı değildir.
-
-## İndir ve kur
-
-[GitHub Releases](https://github.com/yusufsahin/clubbox/releases) bölümünde **Studio Pro V3.1** olarak etiketlenmiş bir ön sürüm varsa onun Assets bölümünü kullan. Ana sürümün dosyaları Studio Pro dalını içermek zorunda değildir.
-
-| Platform | Hedef kurulum paketi |
-| --- | --- |
-| Windows x64 | `.exe` — adım adım NSIS yükleyicisi |
-| macOS Apple Silicon | `.dmg` — arm64 |
-| macOS Intel | `.dmg` — x64 |
-
-Bu dal için yeni kurulum paketlerinin yayımlanması henüz doğrulanmamıştır. Önceki private preview paketleri Phase 32 ile birleştirilen bu dalın birebir derlemesi olarak kabul edilmez. İmzalama, notarizasyon, güvenlik incelemesi ve gerçek cihaz kabulü tamamlanmadan paketleri kararlı dağıtım olarak değerlendirmeyin. İşletim sisteminin güvenlik korumalarını devre dışı bırakmayın.
-
-## Neler değişti?
-
-- Clubhouse'a yakın sıcak açık tema ve grafit/yeşil koyu tema.
-- Koridor, oda kartları, filtreler, sahne, sohbet ve kalıcı oda kontrol çubuğu.
-- Moderatör, konuşmacı, kalkan el ve dinleyici grupları; el kaldırma/indirme ve davet akışı.
-- Sayfa/oda geçişleri ve etkileşim animasyonları; azaltılmış hareket desteği.
-- Yedi bölümlü Studio çalışma alanı: Dinleme, Mikrofon, Ses işleme, Yönlendirme, Kayıt, Teşhis ve Performans.
-- Mevcut Clubbox API, Agora RTC, mesajlaşma ve oda yönetimi üzerine genişletmeler.
-
-### Studio Pro özellikleri
-
-| Kod | Özellik | Kapsam |
-| --- | --- | --- |
-| 001 | Konuşmacıya odaklanma | Kişisel dinleme miksinde diğer sesleri azaltır. |
-| 002 | Adaptif dinleme | Yüksek sesleri yerel olarak dengeler. |
-| 003 | Mikrofon kalibrasyonu | Kısa ölçüm ve ses seviyesi önerileri. |
-| 004 | Audio Doctor | Ses ve bağlantı durumlarının teşhisi. |
-| 005 | Üç bant EQ | Yerel dinleme frekans kontrolü. |
-| 006 | Compressor | Yerel dinleme dinamik kontrolü. |
-| 007 | Ses profilleri | Kişisel ayarların saklanması. |
-| 008 | Stereo genişliği | Yerel stereo miks kontrolü. |
-| 009 | Disk tabanlı kayıt | Mevcut kayıt motoruna disk yazma desteği. |
-| 010 | Flight Recorder | İsteğe bağlı, sınırlı teşhis örnekleri. |
-| 016 | DSP ön kontrolü | Yayın hazırlığı ve yerel test; canlı DSP henüz yok. |
-| 017 | Voice Optimizer | Ölçüme dayalı, kullanıcı onaylı profil önerisi. |
-| 018 | Noise Gate | AudioWorklet tabanlı dinamik azaltma algoritması. |
-| 019 | De-Esser | Yüksek frekans azaltma algoritması. |
-| 020 | Peak Protection | Örnekler arası tepe tahmini; sertifikalı true-peak limiter değil. |
-| 021 | Ducking Pro | Konuşma sırasında harici sesi ayarlanabilir azaltma. |
-| 022 | Ses yönlendirme | Mevcut harici kaynak kontrollerinin genişletilmesi. |
-| 023 | Çok kanallı kayıt beta | İzinli ayrı uzak ses kanalları; en fazla 4 kanal, 60 saniye, 16 MiB. |
-| 024 | Studio Presets | Hazır ve kişisel işleme profilleri. |
-| 025 | Audio Benchmark | Sentetik çevrimdışı DSP ölçümü. |
-
-Noise Gate, De-Esser ve Peak Protection'ın gerçek Agora mikrofon yayın yoluna bağlandığı iddia edilmez. Yerel AudioWorklet testi, karşı istemcinin işlenmiş sesi aldığını kanıtlamaz. Ayrı konuşmacı kaydında izin ve katılımcı durumu değişirse kayıt durdurulur/iptal edilir; yalnızca izinli odalarda kullanın.
-
-## Kaynak koddan çalıştırma
-
-Node.js 24.x (en az 24.15.0; alternatif 22.x en az 22.22.2), Git ve internet gerekir. Projenin runtime denetimi ve kilit dosyası esas alınır.
-
-### Windows — PowerShell
-
-```powershell
-git clone --branch feature/studio-pro-v3 --single-branch https://github.com/yusufsahin/clubbox.git clubbox-studio-pro
-Set-Location clubbox-studio-pro
-npm.cmd run runtime:check
-npm.cmd ci
-npm.cmd run build
+### Required Request Headers
+```http
+Content-Type: application/json; charset=utf-8
+Accept: application/json
+User-Agent: clubhouse/304 (iPhone; iOS 14.4; Scale/3.00)
+CH-Languages: en-US
+CH-Locale: en_US
+CH-AppVersion: 1.0.8
+CH-AppBuild: 304
+CH-DeviceId: <UUID>
+CH-UserID: <USER_ID>
+Authorization: Token <AUTH_TOKEN>
 ```
 
-Sandbox ile ilk deneme:
+### Core API Endpoints Implemented in `src/api/client.ts`
 
-```powershell
-$env:CLUBBOX_FORCE_SANDBOX = "1"
-$env:CLUBBOX_USER_DATA = "$HOME\clubbox-v3-sandbox-data"
-npm.cmd run desktop:preview
-```
+| Category | Endpoint | Method | Description |
+| :--- | :--- | :--- | :--- |
+| **Auth** | `/start_phone_number_auth` | POST | Initiates SMS verification code request. |
+| **Auth** | `/complete_phone_number_auth` | POST | Verifies SMS code; returns `auth_token` and `user_profile`. |
+| **Auth** | `/resend_phone_number_auth` | POST | Resends SMS authentication code. |
+| **Channels** | `/get_channels` | POST | Lists active public and club channels. |
+| **Channels** | `/get_channel` | POST | Retrieves detailed room state, speaker list, and Agora token. |
+| **Channels** | `/join_channel` | POST | Joins channel; returns Agora RTC credentials. |
+| **Channels** | `/leave_channel` | POST | Leaves current room. |
+| **Channels** | `/create_channel` | POST | Creates a new public, social, or private room. |
+| **Channels** | `/active_ping` | POST | Periodic heartbeat to keep room connection alive. |
+| **Stage** | `/audience_reply` | POST | Raises or lowers hand to speak. |
+| **Stage** | `/accept_speaker_invite` | POST | Accepts invitation from moderator to speak on stage. |
+| **Stage** | `/mute_speaker` | POST | Mutes a speaker on stage. |
+| **Stage** | `/make_moderator` | POST | Promotes a speaker to room moderator. |
+| **Social** | `/get_profile` | POST | Fetches user biography, followers, and badges. |
+| **Social** | `/search_users` | POST | Searches Clubhouse user directory. |
 
-Uygulamayı kapatıp gerçek Clubhouse oturumuyla denemek için:
+---
 
-```powershell
-Remove-Item Env:CLUBBOX_FORCE_SANDBOX -ErrorAction SilentlyContinue
-$env:CLUBBOX_USER_DATA = "$HOME\clubbox-v3-live-data"
-npm.cmd run desktop:preview
-```
+## 🛠️ Quick Start
 
-### macOS — Terminal
-
+### 1. Run as Native Electron Desktop App
 ```bash
-git clone --branch feature/studio-pro-v3 --single-branch https://github.com/yusufsahin/clubbox.git clubbox-studio-pro
-cd clubbox-studio-pro
-npm run runtime:check
-npm ci
+npm run desktop
+```
+
+### 2. Run in Web Browser
+```bash
+npm run dev
+```
+
+### 3. Build Production Bundle
+```bash
 npm run build
 ```
 
-Sandbox:
+---
 
-```bash
-CLUBBOX_FORCE_SANDBOX=1 CLUBBOX_USER_DATA="$HOME/clubbox-v3-sandbox-data" npm run desktop:preview
-```
+## How live failures are fixed
 
-Live Mode (uygulamayı önce kapat):
+While you use Clubbox, each live `web_api` call appends one redacted JSONL line under the app userData `api-log/` folder (keys and shapes only — never tokens, phones, or message text). Run `npm run api:triage` to turn new failure groups into failing tests under `tests/live-failures/`, promote successful bundle/community routes to `observed`, and note unknown PubNub types in `docs/api/realtime.md`. A second run prints `NO NEW FAILURES` when nothing changed.
 
-```bash
-unset CLUBBOX_FORCE_SANDBOX
-CLUBBOX_USER_DATA="$HOME/clubbox-v3-live-data" npm run desktop:preview
-```
+---
 
-Mevcut Clubhouse giriş akışı üzerinden kendi hesabınızla oturum açın. Sandbox verileri gerçek hesaptan ayrıdır. Gerçek giriş ve canlı oda davranışı ayrıca doğrulanmalıdır.
+## Known log noise
 
-## Test etme
+Agora console lines like `-105 Failed to resolve address … edge.agora.io` come from IPv6 AAAA lookups and are harmless. See `docs/history/agora-voice-dns-fix.md`.
 
-Önce Sandbox ortamında aşağıdaki akışları deneyin:
+## ⌨️ Global Shortcuts
 
-| Senaryo | Beklenen sonuç |
-| --- | --- |
-| Koridor ve filtreler | Oda kartları, filtreler ve temalar doğru görünür. |
-| Dinleyici olarak odaya giriş | El kaldırma düğmesi görünür; el kaldır/indir durumu senkron kalır. |
-| Oda geçişi | Eski odanın el isteği yeni odaya taşınmaz. |
-| Sahne ve mikrofon | Moderatör/konuşmacı/dinleyici ayrımı; mikrofon butonu ve profil durumu uyumlu. |
-| Studio sekmeleri | Ayar taslağı ve benchmark sonucu sekme değiştirilirken korunur. |
-| Dinleme profili | Focus, EQ ve adaptif ses sadece kişisel dinleme miksini etkiler. |
-| Kalibrasyon | Mikrofon izni ve örnek ölçüm; öneri onaysız uygulanmaz. |
-| Benchmark | Worklet etkin, RMS sessiz değil, clipping sıfır; hata olursa açık durum mesajı. |
-| Kayıt | İzin yoksa başlatılmaz; beta sınırları ve iptal davranışı korunur. |
-| Erişilebilirlik | Dar pencere, klavye ve reduced-motion tercihi. |
-
-Otomatik kabul (macOS; Windows'ta `npm.cmd` ve `npx.cmd` kullanın):
-
-```bash
-npm run lint
-npm test
-npm run build
-npx --no-install playwright test \
-  tests/e2e/room-motion.spec.ts \
-  tests/e2e/mic-toggle.spec.ts \
-  tests/e2e/v3-layout.spec.ts \
-  tests/e2e/studio-pro.spec.ts \
-  tests/e2e/room-bar-layout.spec.ts
-```
-
-V3.1 geliştirme sürümünün son paylaşılan Mac kabul sonuçları: **197/197 BDD senaryosu**, **1141/1141 adım**, **13/13 Electron testi**, traceability 0 hata/uyarı ve başarılı build. Phase 32 birleştirmesinin ve yeni paketlerin test kayıtları ayrıca kontrol edilmelidir. Private preview için Windows x64 ve macOS arm64 CI paketleme görevleri başarılı olarak raporlanmıştır; bu, yeni branch'in kurulum kabulü değildir.
-
-Gerçek oda testi için iki izinli istemci kullanın: giriş, oda açma/katılma, mikrofon açma/kapatma, el kaldırma, moderatör daveti, bağlantı kesilip geri gelme, sesin karşı istemcide duyulması ve yalnızca izinle kayıt. Başarılı Sandbox testleri gerçek RTC aktarımının garantisi değildir. Önceden raporlanan npm güvenlik bulguları da ayrıca incelenmelidir.
-
-## Teknik yapı ve katkı
-
-Electron · TypeScript · Vite · Web Audio API / AudioWorklet · Agora RTC · Playwright · Cucumber.
-
-Bu geliştirme dalı, Yusuf Şahin'in Clubbox projesi üzerine katkı olarak hazırlanmıştır. Ana projeye birleştirme proje sahibinin inceleme ve onayına tabidir. Özgün API referansı, kısayollar, geliştirici notları ve mevcut proje bilgileri için [ana dalın README dosyasına](https://github.com/yusufsahin/clubbox/blob/main/README.md) bakın.
-
-Hata bildirirken işletim sistemi, işlemci mimarisi, commit SHA, Sandbox/Live durumu, tekrar adımları ve kişisel veri içermeyen log parçalarını paylaşın. Oturum belirteci, çerez, telefon numarası, özel mesaj veya kayıt dosyası paylaşmayın.
+* `Space` — Toggle Microphone (Mute / Unmute)
+* `H` — Raise / Lower Hand to Speak
+* `1` - `6` — Trigger Soundboard Sampler (Applause, Airhorn, Rimshot, etc.)
+* `R` — Start / Stop Stage Recording
+* `Esc` — Close Drawer / Leave Room

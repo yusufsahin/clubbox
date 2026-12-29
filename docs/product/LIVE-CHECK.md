@@ -76,3 +76,19 @@ Before you start: upload a sound of at least 90 s under Settings › Sounds, and
 | A6 | While speaking into the USB mic, unplug it and keep talking into the fallback mic. | The second device hears you on the default mic within 2 s. | |
 | A7 | In Room details, apply a voice effect (for example Robot) and speak for about 10 s. Then apply None. | The effect is heard on the second device, and your normal voice returns afterwards. "Voice effects are heard only by you" means a fail. | |
 | A8 | Open music setup › Setup 1. Set External to CABLE Output and Clubbox speakers to CABLE Input (newer drivers call it "Speakers (VB-Audio Virtual Cable)"), then press Apply. | The wizard stays open and says the speakers cannot be the same cable. | |
+
+## 7. Recording and reliability (Phase 33)
+
+Host your own room with replays on and have a second device join as a speaker. Turn on Settings › Advanced › Allow local recording and Log requests for evidence. Recordings are in `Music/Clubbox`. Write pass or fail in the Result column yourself.
+
+| # | Action | Pass when | Result |
+| --- | --- | --- | --- |
+| R1 | Join a room, speak, leave and join again. Then turn Wi-Fi off for about 15 s and back on. | With the updated Electron, audio works both ways each time and comes back after the outage. | |
+| R2 | Start recording. Lower the second speaker's volume to 0 in their profile for 20 s, then switch to private voice mode for 20 s. Stop and play the file. | You stop hearing that speaker live, but the recording has them at the original level throughout. | |
+| R3 | Record for at least 60 minutes. Add two chapters with Ctrl+T along the way. | The timer matches the real time, the `.webm` plays to the end, and the `.chapters.txt` lists both chapters. | |
+| R4 | While recording, close the Clubbox window. | The recording is in the folder as a playable `.webm` and no `.part` file is left. | |
+| R5 | While in a room, open Settings › Advanced › Connection status. | RTT, bitrates in kbps, duration and remote loss in % show plausible values that keep updating. `—` appears only where a value is unknown. | |
+| R6 | If the Clubhouse app lets the host turn replays off mid-room, do that from the second device while recording. | Note whether the recording stopped. It is expected to keep running until the next token renewal (G-27). | |
+| R7 | Join one room with replays off, one public room with replays on where the Clubhouse app allows clips, and one with replays on where it does not. Note the order. Then open Settings › Advanced › Open log folder. | Each join has a `room_clip_flags` line. Write down the `clips_permission` value for each room and answer Q-33.5. | |
+| R8 | In a room with replays on and 1–4 other speakers, turn one speaker down, open Studio tools › Recording and capture separate recordings with their permission. | The turned-down speaker is at full level in their file. The main recorder refuses to start meanwhile. | |
+| R9 | As a listener, raise and lower your hand from the stage and the room bar. In a room with several speakers, try focus and adaptive listening. | The hand state matches on the other client. Focus and leveling change only what you hear. |

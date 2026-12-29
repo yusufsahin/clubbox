@@ -1,11 +1,14 @@
 import { listenerCanSpeak } from '../api/speakerInvite.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
+import { DiskSink } from '../audio/diskSink.ts';
+import type { RecordingEvent, RecordingProblem } from '../audio/recorder.ts';
 import { writeAudioPrefs } from '../audio/audioPrefs.ts';
 import { eventToAccelerator, normalizeShortcuts, writeShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts.ts';
 import { adjustZoomPercent, readAppPrefs, writeAppPrefs, zoomFactorFromPercent } from './appPrefs.ts';
 import { agoraVoice, type SystemAudioProblem } from '../audio/agoraVoice.ts';
 import { t } from '../i18n/index.ts';
 import { html } from '../ui/html.ts';
+import { cancelTextPrompt, isTextPromptOpen, textPrompt } from '../ui/components/textPrompt.ts';
 import { soundboardView } from '../ui/views/soundboard.ts';
 import { buildChapterFileContent, chapterFilename, type RecordingChapter } from '../studio/recordingChapters.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
@@ -33,7 +36,7 @@ export function setupHotkeys(this: ClubboxApp) {
       void this.assignShortcut(this.recordingShortcut, accelerator);
     }, true);
     window.addEventListener('keydown', (e) => {
-      if (this.recordingShortcut || document.querySelector('dialog[open]')) return;
+      if (this.recordingShortcut || isTextPromptOpen() || document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       if (target?.id === 'chat-input' && e.key === 'Enter') {
         e.preventDefault();
@@ -103,11 +106,7 @@ export function setupHotkeys(this: ClubboxApp) {
         this.showToast(t('soundsStopped'), '⏹');
       } else if ((e.key === 't' || e.key === 'T') && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        if (!audioEngine.getIsRecording()) return;
-        const title = window.prompt(t('chapterTitlePrompt'));
-        if (!title?.trim()) return;
-        const chapters = this.recordingChapters as RecordingChapter[];
-        chapters.push({ atSec: this.recordDurationSec, title: title.trim() });
+        void addChapter(this);
       } else if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         if (!this.currentChannel) return;
@@ -184,14 +183,79 @@ export function updateVuMeter(this: ClubboxApp, vol: number) {
     }
   }
 
-export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolean, blobUrl?: string, result?: { savedName?: string; error?: boolean }) {
-    if (isRecording) {
+const CHAPTER_PROMPT = 'chapter';
+
+async function addChapter(app: ClubboxApp): Promise<void> {
+  if (audioEngine.getRecorderState() !== 'recording') return;
+  const chapters = app.recordingChapters as RecordingChapter[];
+  const atSec = audioEngine.getRecordingSeconds();
+  const title = (await textPrompt({ title: t('chapterTitlePrompt'), owner: CHAPTER_PROMPT }))?.trim();
+  if (!title || audioEngine.getRecorderState() !== 'recording' || app.recordingChapters !== chapters) return;
+  chapters.push({ atSec, title });
+  audioEngine.saveRecordingChapters(buildChapterFileContent(chapters));
+}
+
+/** The desktop app streams recordings to disk; the browser build keeps downloading them. */
+export function setupDiskRecording(app: ClubboxApp): void {
+  const api = electronAPI();
+  if (!api?.recordingStart || !api.recordingAppend || !api.recordingChapters || !api.recordingFinish) return;
+  const disk = {
+    recordingStart: api.recordingStart,
+    recordingAppend: api.recordingAppend,
+    recordingChapters: api.recordingChapters,
+    recordingFinish: api.recordingFinish,
+  };
+  audioEngine.setRecordingSink((onFailure) => new DiskSink(disk, onFailure));
+  void api.recordingRecovered?.().then((reply) => {
+    const count = reply?.names?.length ?? 0;
+    if (count > 0) app.showToast(t('recordingsRecovered', { count }), '💾');
+  }).catch(() => undefined);
+}
+
+export async function openRecordingsFolder(app: ClubboxApp): Promise<void> {
+  const reply = await electronAPI()?.openRecordingsFolder?.().catch(() => null);
+  if (reply?.ok) return;
+  app.showToast(t(reply?.reason === 'missing' ? 'recordingsFolderEmpty' : 'somethingWrong'), '📁');
+}
+
+function recordingProblemText(problem: RecordingProblem): string {
+  switch (problem) {
+    case 'start':
+      return t('recordingStartFailed');
+    case 'storage':
+      return t('recordingStorageFailed');
+    case 'write':
+      return t('recordingWriteFailed');
+    case 'recorder':
+      return t('recordingInterrupted');
+    case 'timeout':
+      return t('recordingStopTimeout');
+    default: {
+      const unreachable: never = problem;
+      return unreachable;
+    }
+  }
+}
+
+function download(href: string, name: string): void {
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = name;
+  link.click();
+}
+
+export function handleRecordingEvent(this: ClubboxApp, event: RecordingEvent): void {
+  switch (event.type) {
+    case 'error':
+      this.showToast(recordingProblemText(event.problem), '⚠️');
+      return;
+    case 'started':
       this.recordingChapters = [];
-      this.recordDurationSec = 0;
+      audioEngine.saveRecordingChapters(buildChapterFileContent([]));
       this.recordTimerInterval = window.setInterval(() => {
-        this.recordDurationSec++;
-        const mins = Math.floor(this.recordDurationSec / 60).toString().padStart(2, '0');
-        const secs = (this.recordDurationSec % 60).toString().padStart(2, '0');
+        const total = audioEngine.getRecordingSeconds();
+        const mins = Math.floor(total / 60).toString().padStart(2, '0');
+        const secs = (total % 60).toString().padStart(2, '0');
         const live = document.getElementById('record-timer');
         if (live) {
           live.hidden = false;
@@ -202,7 +266,9 @@ export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolea
       document.getElementById('recording-badge')?.removeAttribute('hidden');
       this.syncRecBanner();
       this.renderCockpit();
-    } else {
+      return;
+    case 'stopped': {
+      cancelTextPrompt(CHAPTER_PROMPT);
       if (this.recordTimerInterval) {
         clearInterval(this.recordTimerInterval);
         this.recordTimerInterval = null;
@@ -211,27 +277,24 @@ export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolea
       this.syncRecBanner();
       this.renderCockpit();
 
-      if (result?.error) this.showToast(t('studioRecordingError'), '');
-      if (blobUrl || result?.savedName) {
-        this.showToast(t(result?.savedName ? 'studioSavedRecording' : 'recordingReady'), '💾');
-        const recName = result?.savedName || recordingFilename(this.currentChannel?.topic);
-        if (blobUrl) {
-          const a = document.createElement('a');
-          a.href = blobUrl;
-          a.download = recName;
-          a.click();
-        }
+      if (event.output.savedName) this.showToast(t('recordingSavedToDisk'), '💾');
+      if (event.output.blobUrl) {
+        this.showToast(t('recordingReady'), '💾');
+        const recName = event.name || recordingFilename(this.currentChannel?.topic);
+        download(event.output.blobUrl, recName);
         const chapterBody = buildChapterFileContent(this.recordingChapters as RecordingChapter[]);
-        const chapterBlob = new Blob([chapterBody], { type: 'text/plain;charset=utf-8' });
-        const chapterUrl = URL.createObjectURL(chapterBlob);
-        const chapterLink = document.createElement('a');
-        chapterLink.href = chapterUrl;
-        chapterLink.download = chapterFilename(recName);
-        chapterLink.click();
-        window.setTimeout(() => URL.revokeObjectURL(chapterUrl), 1500);
+        const chapterUrl = URL.createObjectURL(new Blob([chapterBody], { type: 'text/plain;charset=utf-8' }));
+        download(chapterUrl, chapterFilename(recName));
+        window.setTimeout(() => URL.revokeObjectURL(chapterUrl), 60_000);
       }
+      return;
+    }
+    default: {
+      const unreachable: never = event;
+      return unreachable;
     }
   }
+}
 
 export function toggleMute(this: ClubboxApp, options: { fromButton?: boolean } = {}) {
     // The mic state chosen on join or promotion is applied when publishing — wait until joined.
@@ -562,7 +625,7 @@ export function wireStudioCtl(proto: ClubboxApp): void {
   proto.setupHotkeys = setupHotkeys;
   proto.handleGlobalShortcut = handleGlobalShortcut;
   proto.updateVuMeter = updateVuMeter;
-  proto.handleRecordingStateChange = handleRecordingStateChange;
+  proto.handleRecordingEvent = handleRecordingEvent;
   proto.toggleMute = toggleMute;
   proto.toggleMusicMode = toggleMusicMode;
   proto.queueMusicMode = queueMusicMode;

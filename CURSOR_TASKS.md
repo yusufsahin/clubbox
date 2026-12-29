@@ -4,7 +4,24 @@ Each task below is a self-contained prompt. Paste one task at a time into Cursor
 
 _Last reviewed: 2026-11-29 (code re-baseline, see "Re-baseline 2026-11-29" below). “Uygulandı” means the code is in the tree. “Canlı doğrulandı” means it was exercised against the official Clubhouse web session._
 
-### Next run (owner instruction, 2026-12-29 #14)
+### Next run (owner instruction, 2026-12-29 #18)
+
+- [x] Merge `feature/studio-pro-v3` (PR #10) with Phase 33 on the local branch `integrate/phase-33-studio-pro`, then **STOP** (owner runs LIVE-CHECK §6 and §7)
+  - Recording stays on the Phase 33 recorder and disk writer. The Studio Pro writer and `recordingQueue.ts` were dropped.
+  - Separate stem recordings tap the remote source, so listening volume does not affect them. Revocation, suspend and leaving discard them. Stems and the main recording exclude each other.
+  - Kept the Phase 33 Node range and Playwright version; `scripts/check-runtime.mjs` now accepts `>=` ranges.
+  - Fixed low contrast on archived conversations and the Invite to Stage button.
+  - The main README stays; the Studio Pro guide is in `docs/studio-pro/README.md`.
+
+### Previous run (owner instruction, 2026-12-29 #17)
+
+Phase 33 — Recording, diagnostics and room reliability, on branch `fix/reliability-phase-33`:
+
+- [x] 33.1–33.8 — Stage A: Electron, room lifecycle, recording permission, independent record path, clips, text prompt, API Health, RTC stats
+- [x] 33.9–33.10 — Stage B: recorder state machine, disk recording
+- [x] 33.11–33.12 — Stage C: release gates, live check steps, then **STOP** (owner runs them)
+
+### Previous run (owner instruction, 2026-12-29 #14)
 
 Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. Run in this order, one commit per task:
 
@@ -47,7 +64,14 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-12-29 #16)
+### Last autonomous run (2026-12-29 #17)
+
+- Done: Phase 33 (33.1–33.12) on `fix/reliability-phase-33`, not pushed. Skipped in 33.2: a stale Agora leave closing the next room did not reproduce. Not applied in 33.11: moving build output to `release/` (see 33.11 notes).
+- Tests: `npm test` green (unit 66 + 420, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; 37 e2e tests and the packaged smoke test. Latest gate results: `reports/release.json`.
+- Blocked: none. Waiting for the owner's LIVE-CHECK §6 (A1–A8) and §7 (R1–R7). Live clips stay off (G-29). CI has not run. Parked: 28 / 30 / 23.5 / ST-9.
+- Questions for the owner: Q-33.5; earlier Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+
+### Previous autonomous run (2026-12-29 #16)
 
 - Done: live `set_channel_title` and `new_channel_reaction` events (Q-RT-1); shared-device warning instead of a block in the setup wizard (Q-32.5). `api:triage` → NO NEW FAILURES.
 - Tests: `npm test` green (unit 56 + 358, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; e2e 20 passed.
@@ -177,6 +201,8 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Questions for the owner
 
+- **Q-33.5 (2026-12-29) — which `clips_permission` value allows clips?** Live `join_channel` responses carry a numeric `clips_permission` and no `is_clips_enabled`, so clips stay off in live rooms. The only known value is 0 in a room with replays off. Each live join now writes a `room_clip_flags` line to the local api-log with just that number and `is_replay_enabled`. Could you join one public room where the Clubhouse app allows clips and one where the host turned them off, and note which is which? Clips stay off until that mapping is known.
+
 - **Q-RT-1 (2026-12-29) — unhandled live PubNub events.** The log shows `set_channel_title` (4×), `new_channel_reaction` (9×) and `update_user_capabilities` (1×), listed in `docs/api/realtime.md`. The log keeps key names only, so value types are unknown. Should a later task apply live title changes and reactions? Answered 2026-12-29: **add both** — done.
 - **Q-32.5 (2026-12-29) — groupId matching for unknown devices.** The wizard blocks an external input and speakers that share a groupId when neither has a known cable label. That also blocks a USB interface or headset used as both External and speakers. Keep blocking, or only warn for those? Answered 2026-12-29: **warn and allow Apply** — done.
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
@@ -198,6 +224,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 
 | Order | Task | Status |
 | --- | --- | --- |
+| 000 | **Phase 33 Recording, diagnostics and room reliability** — room lifecycle, recording permission, independent record path, clips, diagnostics, disk recording, release gates | 33.1–33.12 Uygulandı and merged with Studio Pro V3.1; owner live check R1–R9 pending |
 | 00 | **Phase 32 Microphone, music and audio setup** — mic reliability, separate external/pad tracks, system audio, voice effects, setup wizard, persistence, live check | 32.1–32.7 Uygulandı (32.3a skipped: not reproduced); owner live check A1–A8 pending |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
 | 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |
@@ -208,7 +235,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | — | **Phase 31 Mobile API transport (Clubdeck path)** | **Won't (2026-11-29)** — mobile sign-in is reCAPTCHA-gated; code never delivered without a valid `rc_token`; faking it is forbidden |
 | 1 | **0.7 Review fixes (2026-10-11 #2)** — navigation guard, packaged recorder, clip worklet path, auto-armed clip buffer, 429/visibility, CORS proxy token leak | Uygulandı |
 | 1b | **0.8 Followers / following / friends lists** — bundle scan + labeled UI hunt; live UI uses only counts + mutual lists | Uygulandı for counts, mutual names, and chat people. The public web bundle does not contain get_followers, get_following, or get_online_friends. get_friend_zone_match and get_social_club_members are in-bundle and not called. The labeled click-through still needs a signed-in session. |
-| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done; 24.1–24.7 done. **Active order (2026-12-29):** 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7 done; STOPPED until the owner runs LIVE-CHECK §6. Parked: Phase 28, Phase 30, 23.5, ST-9. |
+| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done; 24.1–24.7 done. **Active order (2026-12-29):** 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7 done; 33.1 → 33.12 done; STOPPED until the owner runs LIVE-CHECK §6 and §7. Parked: Phase 28, Phase 30, 23.5, ST-9. |
 | — | **10.1** / **10.2** / **10.4** / **10.5** / **11.0** / **11.8 (warn)** | Uygulandı |
 | 1c | **0.9 / 12.2 Verified by use** — request log + in-app triage (no recorder) | Uygulandı. Verified by use: endpoints the owner exercises become `observed` via userData `api-log` + startup triage / `npm run api:triage` (list grows with normal use). |
 | 2 | **0.6 Community Guidelines risk** — hidden reCAPTCHA sign-in, polling, recording, distribution | Uygulandı (code). Sign-in is a visible clubhouse.com window, polling pauses when the window is hidden, recording is opt-in, and there is no publish config. A public release is still your decision. |
@@ -1368,3 +1395,40 @@ Do not join rooms or mark results yourself.
 7. A voice effect is heard in the room.
 8. The wizard blocks speakers set to CABLE Input.
 ```
+
+## Phase 33 — Recording, diagnostics and room reliability (owner instruction, 2026-12-29)
+
+```text
+Branch fix/reliability-phase-33, from fix/audio-phase-32. Follows the ARCH-000 review (aefa9ea).
+Owner decisions: reliability scope only; per-speaker volume and the private voice mode change listening only,
+never the recording or clips.
+- Failing tests first. Do not edit features/*.feature. One commit per task ("33.x: ..."). Do not push.
+- Out of scope: single room kernel, Phase 28, new audio features, captions/AI, sign-in flow.
+Baseline: unit 56 + 358, BDD 197 / 1141; npm audit 27 (2 critical, 8 high, 17 moderate).
+```
+
+Stage A
+- 33.1 Electron 44 patch, install-electron before packaging, .nvmrc/engines, explicit strict.
+- 33.2 Tests on the real roomCtl lifecycle; fix confirmed races and duplicate chat polling.
+- 33.3 Stop an active recording when permission is gone.
+- 33.4 Independent recording path.
+- 33.5 Clip buffer, 5–55 s rule, evidence for the live clip permission.
+- 33.6 In-app text prompt instead of window.prompt.
+- 33.7 Bounded, redacted API Health; clipboard check.
+- 33.8 Unknown RTC values.
+
+Stage B
+- 33.9 Recorder state machine.
+- 33.10 Stream recordings to disk (Music/Clubbox), shutdown and recovery.
+
+Stage C
+- 33.11 Remaining dependencies, release output, release gates, CI.
+- 33.12 Live check steps, then STOP.
+
+### 33.11 notes
+- `npm audit fix` (no `--force`) took the audit from 26 to 9 findings; runtime dependencies have 0. axios 1.23.0, follow-redirects 1.16.3.
+- Remaining, all dev-only and not shipped in the app:
+  - `tar` 7.x (high) under electron-builder 26 / node-gyp. The fix is tar 8, a major bump outside their range. It only unpacks build tooling.
+  - `minimatch` and `semver` (moderate) under electron-builder and @cucumber/cucumber. npm's only offers are downgrades to electron-builder 25 and cucumber 7.
+- Build output stays in `../clubdeck-app/release`. `release/` inside the repo was tried, but Cursor keeps the `.asar` files there open and the next packaging run fails with EBUSY.
+- `npm run release:check` writes `reports/release.json`. `.github/workflows/ci.yml` has not run yet because nothing was pushed.

@@ -60,6 +60,7 @@ function pickHeaders(incoming) {
 const SHELL_CHANNELS = new Set([
   'clubbox:open-api-log-folder',
   'clubbox:api-log-stats',
+  'clubbox:recording-open-folder',
 ]);
 
 /** All invoke/on channels the renderer may use (27.2). */
@@ -82,15 +83,18 @@ const TRUSTED_CHANNELS = new Set([
   'clubbox:clear-web-session',
   'clubbox:ensure-realtime-config',
   'clubbox:connection-status',
-  'clubbox:recording-open',
-  'clubbox:recording-append',
-  'clubbox:recording-finish',
   'clubbox:mic-access-status',
   'clubbox:open-mic-settings',
   'clubbox:pubnub-subscribe',
   'clubbox:pubnub-resubscribe',
   'clubbox:pubnub-set-paused',
   'clubbox:pubnub-unsubscribe',
+  'clubbox:recording-start',
+  'clubbox:recording-append',
+  'clubbox:recording-chapters',
+  'clubbox:recording-finish',
+  'clubbox:recording-recovered',
+  'clubbox:recording-open-folder',
   'ch:request',
   'clubbox:lifecycle-done',
 ]);
@@ -131,7 +135,13 @@ function sanitizeApiLogAppend(record) {
   };
 }
 
+/** Copy buttons need write-only clipboard access, and only in the main window. */
+function allowsClipboardWrite(permission, isMainWindow) {
+  return permission === 'clipboard-sanitized-write' && isMainWindow === true;
+}
+
 module.exports = {
+  allowsClipboardWrite,
   isAllowedEndpoint,
   isPlainPayload,
   pickHeaders,

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseStudioProfile, DEFAULT_STUDIO_DSP, sanitizeStudioDsp, spatialPan, createStudioChain } from '../src/audio/studioDsp.ts';
 import { diagnoseAudio, finiteMetric, FlightRecorder, type DoctorSample } from '../src/audio/audioDoctor.ts';
-import { RecordingQueue } from '../src/audio/recordingQueue.ts';
 import { AudioEngine } from '../src/audio/audioEngine.ts';
 
 const sample: DoctorSample = { mode: 'live', inRoom: true, joined: true, speaker: true, muted: false, mic: 'live', context: 'running', music: false, rtt: 50, sendBitrate: 30, uplink: 1 };
@@ -73,71 +72,3 @@ test('monitor DSP rewires only its local branch and never the broadcast graph', 
   engine.setStudioSettings(DEFAULT_STUDIO_DSP); assert.deepEqual([...effect.connections], [monitor]);
   assert.deepEqual([...broadcast.connections], [record]);
 });
-test('recording queue writes sequentially and finalizes only after writes', async () => {
-  const out: string[] = []; const queue = new RecordingQueue(async b => { out.push(await b.text()); });
-  assert.equal(queue.enqueue(new Blob(['first'])), true); assert.equal(queue.enqueue(new Blob(['second'])), true);
-  assert.equal(await queue.finish(), true); assert.deepEqual(out, ['first','second']);
-  assert.equal(queue.enqueue(new Blob(['late'])), false);
-});
-test('backpressure fails closed and write failures prevent successful finalization', async () => {
-  const queue = new RecordingQueue(async () => undefined, 3);
-  assert.equal(queue.enqueue(new Blob(['abc'])), true); assert.equal(queue.enqueue(new Blob(['d'])), false);
-  assert.equal(await queue.finish(), false);
-  const disk = new RecordingQueue(async () => { throw new Error('disk full'); }); disk.enqueue(new Blob(['data']));
-  assert.equal(await disk.finish(), false);
-});
-
-class TestRecorder {
-  static current: TestRecorder | undefined;
-  state = 'inactive';
-  ondataavailable?: (event: { data: Blob }) => void;
-  onstop?: () => void;
-  onerror?: () => void;
-  constructor() { TestRecorder.current = this; }
-  start() { this.state = 'recording'; }
-  stop() { this.state = 'inactive'; queueMicrotask(() => this.onstop?.()); }
-}
-async function recordingFixture(run: (engine: AudioEngine, calls: string[], bridge: { recordingOpen: () => Promise<{ok:boolean;id?:string;cancelled?:boolean}> }) => Promise<void>) {
-  const engine = new AudioEngine(); Object.assign(engine, { recorderDest: { stream: {} } });
-  const calls: string[] = [];
-  const bridge = { isElectron: true,
-    recordingOpen: async (): Promise<{ok:boolean;id?:string;cancelled?:boolean}> => ({ ok: true, id: 'local-id' }),
-    recordingAppend: async (_id: string, data: ArrayBuffer) => { calls.push(`append:${data.byteLength}`); return {ok:true}; },
-    recordingFinish: async (_id: string, complete: boolean) => { calls.push(`finish:${complete}`); return { ok: complete, savedName:'test.webm' }; },
-  };
-  const oldWindow = Object.getOwnPropertyDescriptor(globalThis,'window');
-  const oldRecorder = Object.getOwnPropertyDescriptor(globalThis,'MediaRecorder');
-  Object.defineProperty(globalThis,'window',{configurable:true,value:{electronAPI:bridge}});
-  Object.defineProperty(globalThis,'MediaRecorder',{configurable:true,value:TestRecorder});
-  TestRecorder.current = undefined;
-  try { await run(engine,calls,bridge); }
-  finally {
-    if(oldWindow) Object.defineProperty(globalThis,'window',oldWindow); else Reflect.deleteProperty(globalThis,'window');
-    if(oldRecorder) Object.defineProperty(globalThis,'MediaRecorder',oldRecorder); else Reflect.deleteProperty(globalThis,'MediaRecorder');
-  }
-}
-test('desktop recorder streams bytes, disallows repeated start, and reports completion only after finish', async () => recordingFixture(async (engine,calls) => {
-  const events: boolean[] = [];
-  engine.onRecordingState((active, _url, result) => { events.push(active); if(!active) assert.equal(result?.savedName,'test.webm'); });
-  assert.equal(await engine.startRecording(() => true), true);
-  assert.equal(await engine.startRecording(() => true), false);
-  TestRecorder.current!.ondataavailable!({data:new Blob(['abc'])});
-  engine.stopRecording(); assert.equal(engine.getRecordingPhase(),'stopping');
-  await engine.waitForRecording(); assert.equal(engine.getRecordingPhase(),'idle');
-  assert.deepEqual(calls,['append:3','finish:true']); assert.deepEqual(events,[true,false]);
-}));
-test('recording never starts after consent is revoked while native dialog is pending', async () => recordingFixture(async (engine,calls,bridge) => {
-  let allow = true; let resolveOpen: (value:{ok:boolean;id:string})=>void = () => undefined;
-  bridge.recordingOpen = () => new Promise(resolve => {resolveOpen=resolve;});
-  const starting = engine.startRecording(() => allow);
-  assert.equal(engine.getRecordingPhase(),'starting'); allow=false; engine.stopRecording();
-  resolveOpen({ok:true,id:'local-id'}); assert.equal(await starting,false);
-  assert.equal(TestRecorder.current,undefined); assert.deepEqual(calls,['finish:false']);
-  assert.equal(engine.getRecordingPhase(),'idle');
-}));
-test('recording stops and rejects a data boundary after permission is revoked', async () => recordingFixture(async (engine,calls) => {
-  let allow = true; assert.equal(await engine.startRecording(() => allow),true);
-  TestRecorder.current!.ondataavailable!({data:new Blob(['abc'])}); await new Promise(resolve=>setTimeout(resolve,0));
-  allow=false; TestRecorder.current!.ondataavailable!({data:new Blob(['private'])});
-  await engine.waitForRecording(); assert.deepEqual(calls,['append:3','finish:false']);
-}));

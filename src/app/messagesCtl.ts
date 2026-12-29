@@ -2,6 +2,7 @@ import { clubhouseClient } from '../api/client.ts';
 import { readConversationThread } from '../api/conversationThread.ts';
 import { conversationIdsForUnreadSummary, readUnreadSummary } from '../api/unreadSummary.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
+import { textPrompt } from '../ui/components/textPrompt.ts';
 import { t } from '../i18n/index.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
 
@@ -208,9 +209,9 @@ export function runThreadPermission(this: ClubboxApp, conversationId: string | u
       return;
     }
     if (permission === 'rename') {
-      const next = window.prompt(t('renameConversationPrompt'), item.short_title || item.title || '');
-      if (next == null || !next.trim()) return;
-      void this.renameConversation(conversationId, next.trim());
+      void textPrompt({ title: t('renameConversationPrompt'), value: item.short_title || item.title || '' }).then((next) => {
+        if (next?.trim()) return this.renameConversation(conversationId, next.trim());
+      });
       return;
     }
     if (permission === 'delete') {
