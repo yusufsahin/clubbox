@@ -1363,8 +1363,8 @@ export class AudioEngine {
       loop: false,
     };
 
-    this.soundEffects.push(newItem);
     await this.persistPad(newItem);
+    this.soundEffects.push(newItem);
     return newItem.id;
   }
 

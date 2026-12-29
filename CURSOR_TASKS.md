@@ -13,7 +13,7 @@ Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. 
 - [x] 32.3 — Windows system audio
 - [x] 32.4 — voice effects
 - [x] 32.5 — music setup wizard
-- [ ] 32.6 — persistence and upload
+- [x] 32.6 — persistence and upload
 - [ ] 32.7 — live check steps, then **STOP** (owner runs them)
 
 ### Previous run (owner instruction, 2026-11-29 #9)
@@ -1322,6 +1322,9 @@ Files: src/audio/audioPrefs.ts, src/app/studioCtl.ts, src/app/clubboxApp.ts
 2. Sound upload failures are silent. Catch them and show a clear toast. Use 🎵 instead of ⚠️ on success, and reset
    the input so the same file can be chosen again.
 ```
+
+Also fixed 2026-12-29: toast text was white on white in the light theme (pre-existing), and the sounds panel still
+described the old shared extras track.
 
 ### Task 32.7 — Live check, then STOP
 

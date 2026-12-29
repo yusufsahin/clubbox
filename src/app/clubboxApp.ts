@@ -14,6 +14,8 @@ import {
   reportSystemAudioProblem,
   selectMicDevice,
   setMicLevel,
+  setSoundpadLevel,
+  uploadSound,
   watchSystemAudio,
 } from './studioCtl.ts';
 import { wireAppControllers } from './wireControllers.ts';
@@ -1661,7 +1663,7 @@ export class ClubboxApp {
       }
       if (target.id === 'soundpad-vol-slider') {
         const val = parseFloat(target.value);
-        audioEngine.setSoundpadVolume(val);
+        setSoundpadLevel(this, val);
         const label = document.getElementById('soundpad-vol-label');
         if (label) label.textContent = `${Math.round(val * 100)}%`;
       }
@@ -1818,11 +1820,7 @@ export class ClubboxApp {
       } else if (target instanceof HTMLInputElement && target.id === 'hallway-only-keywords') {
         this.setHallwayOnlyKeywordMatches(target.checked);
       } else if (target instanceof HTMLInputElement && target.id === 'sound-upload-input' && target.files?.[0]) {
-        const file = target.files[0];
-        void audioEngine.loadCustomAudioFile(file, file.name.split('.')[0]).then(() => {
-          this.showToast(t('uploadedSound', { name: file.name }), '⚠️');
-          this.render();
-        });
+        void uploadSound(this, target);
       }
     });
   }

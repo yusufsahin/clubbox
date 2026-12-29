@@ -383,18 +383,49 @@ export async function selectMicDevice(app: ClubboxApp, select: HTMLSelectElement
 export async function applyMusicMode(this: ClubboxApp) : Promise<void> {
     if (!await switchMusicProfile(this, !audioEngine.getIsMusicMode())) return;
     const isMusic = audioEngine.getIsMusicMode();
+    this.audioPrefs.musicMode = isMusic;
+    this.saveAudioPrefs();
     const btn = document.getElementById('music-mode-btn');
     if (btn) btn.classList.toggle('active', isMusic);
     this.showToast(
       isMusic ? t('musicOn') : t('musicOff'),
       isMusic ? '🎵' : '🎙️',
     );
-    if (isMusic) this.showToast(t('musicHeadphones'), '🎧');
+    warnMusicHeadphones(this);
     this.renderCockpit();
     this.renderRoomDetails();
   }
 
+export function warnMusicHeadphones(app: ClubboxApp): void {
+    if (audioEngine.getIsMusicMode()) app.showToast(t('musicHeadphones'), '🎧');
+  }
+
+export function setSoundpadLevel(app: ClubboxApp, value: number): void {
+    audioEngine.setSoundpadVolume(value);
+    app.audioPrefs.soundpadVolume = Math.max(0, Math.min(1, value));
+    app.saveAudioPrefs();
+  }
+
+export async function uploadSound(app: ClubboxApp, input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    if (!file) return;
+    // Clearing the input lets the same file fire change again.
+    input.value = '';
+    try {
+      await audioEngine.loadCustomAudioFile(file, file.name.split('.')[0]);
+    } catch (err) {
+      console.warn('[Clubbox] sound upload failed:', err);
+      app.showToast(t('uploadSoundFailed', { name: file.name }), '⚠️');
+      return;
+    }
+    app.showToast(t('uploadedSound', { name: file.name }), '🎵');
+    app.render();
+  }
+
 export function applyAudioPrefs(this: ClubboxApp) : void {
+    // setMusicMode only restarts a mic that is already live.
+    void audioEngine.setMusicMode(this.audioPrefs.musicMode === true);
+    audioEngine.setSoundpadVolume(this.audioPrefs.soundpadVolume ?? 0.8);
     audioEngine.setMicVolume(this.audioPrefs.micVolume);
     audioEngine.setMonitorEnabled(this.audioPrefs.monitorEnabled);
     audioEngine.setSpatialAudioEnabled(this.audioPrefs.spatialAudioEnabled === true);

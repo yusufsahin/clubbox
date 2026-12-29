@@ -18,6 +18,7 @@ import { safeUrl } from '../ui/html.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
 import { electronAPI } from './electronApi.ts';
 import { recordingFilename } from './recordingFilename.ts';
+import { warnMusicHeadphones } from './studioCtl.ts';
 import { popView } from './viewStack.ts';
 
 const CHAT_POLL_MS = 15_000;
@@ -228,7 +229,8 @@ export async function runAgoraRoleSync(this: ClubboxApp) : Promise<void> {
           if (wantSpeaker) {
             const ok = await agoraVoice.promoteToSpeaker();
             this.audioConnected = ok;
-            if (!ok) this.showToast(t('micStageFailed'), '🔇');
+            if (ok) warnMusicHeadphones(this);
+            else this.showToast(t('micStageFailed'), '🔇');
           } else {
             await agoraVoice.demoteToAudience();
             audioEngine.releaseExternal();
@@ -380,6 +382,7 @@ export async function acceptSpeakerInvite(this: ClubboxApp, options: { live?: bo
         }
       }
       this.showToast(t('onStage'), '🎙️');
+      warnMusicHeadphones(this);
     } catch (err) {
       this.reportApiError(err);
       if (acceptBtn) acceptBtn.disabled = false;
@@ -859,6 +862,9 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       if (this.isMeSpeaker() && agoraVoice.getIsJoined()) {
         if (!agoraVoice.getIsSpeaker()) this.syncAgoraRole();
         else if (!await agoraVoice.ensurePublished(audioEngine.getIsMusicMode())) reportMicFailure(this);
+        else warnMusicHeadphones(this);
+      } else if (this.isMeSpeaker() && clubhouseClient.getConfig().useSandbox) {
+        warnMusicHeadphones(this);
       }
       this.renderCockpit();
       this.renderStage();

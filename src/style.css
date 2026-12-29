@@ -3173,7 +3173,7 @@ button.mutual-line:hover {
   border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-on-accent);
+  color: var(--text-main);
   box-shadow: var(--shadow-md);
   display: flex;
   align-items: center;
