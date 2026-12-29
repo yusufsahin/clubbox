@@ -1,0 +1,9 @@
+{
+  "endpoint": "join_channel",
+  "status": 429,
+  "bodyKeys": [
+    "channel"
+  ],
+  "error": "Too many requests.",
+  "evidence": "observed"
+}

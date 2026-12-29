@@ -176,6 +176,7 @@ export class ClubboxApp {
   agoraPromoteFailures = 0;
   roomSession = emptyRoomSession();
   joinInFlight = false;
+  joiningChannelId = '';
   authCleanupStarted = false;
   hiddenPauseTimer: number | null = null;
   pollsPaused = false;

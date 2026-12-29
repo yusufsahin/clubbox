@@ -757,10 +757,13 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       await this.leaveRoom({ silent: true });
     }
 
+    // A parallel join_channel for the same room gets a 429, and the stale one then leaves the room.
+    if (!preset && this.joinInFlight && this.joiningChannelId === channelId) return;
     const begun = beginJoin(this.roomSession);
     this.roomSession = begun.session;
     const generation = begun.generation;
     this.joinInFlight = true;
+    this.joiningChannelId = channelId;
 
     try {
       const joined = preset ?? await clubhouseClient.joinChannel(channelId);
