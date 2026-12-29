@@ -306,7 +306,7 @@ export function queueMusicMode(this: ClubboxApp, enabled: boolean): void {
   }
 
 /** Republish with the new profile; on failure go back to the previous one once. */
-export async function switchMusicProfile(app: ClubboxApp, enabled: boolean): Promise<boolean> {
+async function switchMusicProfile(app: ClubboxApp, enabled: boolean): Promise<boolean> {
     await audioEngine.setMusicMode(enabled);
     if (!agoraVoice.getIsJoined() || !agoraVoice.getIsSpeaker()) return true;
     try {

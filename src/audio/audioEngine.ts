@@ -49,6 +49,7 @@ export class AudioEngine {
   private externalGain: GainNode | null = null;
   private externalAnalyser: AnalyserNode | null = null;
   private externalDeviceId = '';
+  private externalCapturedId = '';
   private externalVolume = 0.8;
   private externalMuted = false;
   private externalMonitor = false;
@@ -967,6 +968,42 @@ export class AudioEngine {
     return this.externalLevel;
   }
 
+  /** The live capture of `deviceId`, if this engine opened it. */
+  public getLiveCaptureTrack(deviceId: string, kind: 'mic' | 'external'): MediaStreamTrack | null {
+    if (kind === 'external') {
+      return this.externalCapturedId === deviceId && !this.externalOwnedExternally ? this.getExternalMediaTrack() : null;
+    }
+    if (this.micOwnedExternally || this.inputDeviceId !== deviceId) return null;
+    return this.micStream?.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
+  }
+
+  /** Peak RMS of a track over `ms`, independent of gain, mute and rendering. */
+  public async measureTrackLevel(track: MediaStreamTrack, ms: number): Promise<number> {
+    const ctx = await this.ensureAudioContextRunning();
+    // A muted SDK track is disabled; an enabled clone still hears the device.
+    const probe = track.clone();
+    probe.enabled = true;
+    const source = ctx.createMediaStreamSource(new MediaStream([probe]));
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    try {
+      for (let elapsed = 0; elapsed < ms; elapsed += 50) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        analyser.getFloatTimeDomainData(data);
+        let sum = 0;
+        for (const sample of data) sum += sample * sample;
+        peak = Math.max(peak, Math.sqrt(sum / data.length));
+      }
+    } finally {
+      this.safeDisconnect(source);
+      probe.stop();
+    }
+    return peak;
+  }
+
   /** Echo guard for the current output device. */
   public async canCaptureSystemAudio(): Promise<boolean> {
     try {
@@ -1056,6 +1093,7 @@ export class AudioEngine {
         stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
       }
       this.externalStream = stream;
+      this.externalCapturedId = deviceId;
       this.externalSource = ctx.createMediaStreamSource(stream);
       this.wireExternalGraph();
       return true;

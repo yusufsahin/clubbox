@@ -12,7 +12,7 @@ Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. 
 - [x] 32.2 — separate external and pad tracks
 - [x] 32.3 — Windows system audio
 - [x] 32.4 — voice effects
-- [ ] 32.5 — music setup wizard
+- [x] 32.5 — music setup wizard
 - [ ] 32.6 — persistence and upload
 - [ ] 32.7 — live check steps, then **STOP** (owner runs them)
 
@@ -1309,6 +1309,9 @@ Files: src/audio/audioSetupWizard.ts, src/ui/components/audioSetupWizard.ts, src
    changes through musicModeChain.
 5. Add System audio to the external list; today the wizard shows "Off" but applies system audio.
 ```
+
+Note 2026-12-29: on this machine Windows reports the same groupId for CABLE Output and the Realtek speakers. A known
+cable label therefore decides first; groupId matching applies when neither device has a known cable label.
 
 ### Task 32.6 — Persistence and upload
 

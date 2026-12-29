@@ -582,7 +582,8 @@ body {
   color: var(--accent-emerald);
 }
 
-.audio-setup-check.is-fail {
+.audio-setup-check.is-fail,
+.audio-setup-check.is-pending {
   color: var(--text-muted);
 }
 

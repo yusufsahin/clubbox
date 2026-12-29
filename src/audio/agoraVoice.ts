@@ -91,6 +91,9 @@ export class AgoraVoiceEngine {
   private externalDeviceId = '';
   private externalMusicMode = false;
   private externalIsCustom = false;
+  /** Pre-gain capture, which still reports the device's real settings. */
+  private externalCapture: MediaStreamTrack | null = null;
+  private micCapture: MediaStreamTrack | null = null;
   private externalSendLevel: SendLevel | null = null;
   /** Soundboard only. */
   private padsTrack: ILocalAudioTrack | null = null;
@@ -949,6 +952,7 @@ export class AgoraVoiceEngine {
 
     const track = this.localAudioTrack;
     track.on('track-ended', () => this.handleMicEnded(track));
+    this.micCapture = track.getMediaStreamTrack();
     // setVolume swaps in the SDK's post-gain track, so apply it before adopting.
     this.setMicSendVolume(audioEngine.getMicVolume());
     // Mute before publishing (as the web client does) so no audio leaks while joining the stage.
@@ -1155,6 +1159,7 @@ export class AgoraVoiceEngine {
           AGC: profile.AGC,
         });
         this.externalTrack = track;
+        this.externalCapture = track.getMediaStreamTrack();
         // Apply gain first so the adopted track is the post-gain one.
         this.setExternalSendVolume(audioEngine.getExternalMuted() ? 0 : audioEngine.getExternalVolume());
         audioEngine.adoptExternalTrack(track.getMediaStreamTrack());
@@ -1180,6 +1185,7 @@ export class AgoraVoiceEngine {
           mediaStreamTrack: media.clone(),
           encoderConfig: profile.encoderConfig,
         });
+        this.externalCapture = media;
         this.externalIsCustom = true;
         this.setExternalSendVolume(audioEngine.getExternalSendLevel());
       }
@@ -1362,6 +1368,20 @@ export class AgoraVoiceEngine {
     }
   }
 
+  public getExternalCaptureTrack(deviceId: string): MediaStreamTrack | null {
+    if (!this.externalTrack || this.externalDeviceId !== deviceId) return null;
+    return this.externalCapture?.readyState === 'live' ? this.externalCapture : null;
+  }
+
+  public getMicCaptureTrack(deviceId: string): MediaStreamTrack | null {
+    if (!this.localAudioTrack || this.getActiveMicDeviceId() !== (deviceId === 'default' ? '' : deviceId)) return null;
+    if (this.micCapture?.readyState === 'live') return this.micCapture;
+    // After setDevice the SDK hides the new capture behind its post-gain track.
+    const origin = (this.localAudioTrack as ILocalAudioTrack & { _originMediaStreamTrack?: MediaStreamTrack })
+      ._originMediaStreamTrack;
+    return origin?.readyState === 'live' ? origin : this.localAudioTrack.getMediaStreamTrack();
+  }
+
   public externalIsLive(): boolean {
     return !!this.externalTrack;
   }
@@ -1400,6 +1420,7 @@ export class AgoraVoiceEngine {
       this.closeTrack(this.externalTrack);
       this.externalTrack = null;
     }
+    this.externalCapture = null;
     this.externalDeviceId = '';
     this.externalMusicMode = false;
     this.externalIsCustom = false;
