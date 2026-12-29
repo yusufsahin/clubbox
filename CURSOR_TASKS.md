@@ -14,7 +14,7 @@ Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. 
 - [x] 32.4 — voice effects
 - [x] 32.5 — music setup wizard
 - [x] 32.6 — persistence and upload
-- [ ] 32.7 — live check steps, then **STOP** (owner runs them)
+- [x] 32.7 — live check steps, then **STOP** (owner runs them)
 
 ### Previous run (owner instruction, 2026-11-29 #9)
 
@@ -47,7 +47,15 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-11-29 #13)
+### Last autonomous run (2026-12-29 #14)
+
+- Done: **32.1–32.7** on `fix/audio-phase-32` (not pushed). Stopped after 32.7; the owner runs `docs/product/LIVE-CHECK.md` §6 (A1–A8).
+- Tests: `npm test` green (unit 56 + 344, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; e2e 18 passed.
+- Skipped: 32.3a — did not reproduce (Electron asks for `"media"`, which is already allowed).
+- Blocked: none.
+- Questions for the owner: Q-32.5 (groupId matching for headsets).
+
+### Previous autonomous run (2026-11-29 #13)
 
 - Stopped: Next-run all [x]; `api:triage` → NO NEW FAILURES; Active order empty. Parked only (28 / 30 / 23.5 / ST-9).
 - Owner gates anything further: unpark a phase, answer Q-25.2 / Q-24.2 / Q-26.2 / Q-19, or run live AI NS / LIVE-CHECK M*/S*.
@@ -151,6 +159,7 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Questions for the owner
 
+- **Q-32.5 (2026-12-29) — groupId matching for unknown devices.** The wizard blocks an external input and speakers that share a groupId when neither has a known cable label. That also blocks a USB interface or headset used as both External and speakers. Keep blocking, or only warn for those?
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
 - **Q-24.2 (2026-11-29) — network drop BDD?** `room_listener.feature` has no "network drop reconnects" scenario. 24.2 covered `planConnectionDrop` in unit tests. Add the BDD scenario, or keep unit-only?
 - **Q-26.2 (2026-11-29) — PubNub 403 BDD?** `room_realtime.feature` has no auth-recovery scenario. 26.2 covered 403/400/pause in `pubnubClient.test.cjs`; `FakePubNub.simulateAuthFailureOnce` is ready. Add a BDD scenario, or keep unit-only?
@@ -170,7 +179,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 
 | Order | Task | Status |
 | --- | --- | --- |
-| 00 | **Phase 32 Microphone, music and audio setup** — mic reliability, separate external/pad tracks, system audio, voice effects, setup wizard, persistence, live check | In progress (32.1 → 32.7) |
+| 00 | **Phase 32 Microphone, music and audio setup** — mic reliability, separate external/pad tracks, system audio, voice effects, setup wizard, persistence, live check | 32.1–32.7 Uygulandı (32.3a skipped: not reproduced); owner live check A1–A8 pending |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
 | 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |
 | 0c | **Phase 25 State truth + voice diagnostics** | 25.1–25.4 Uygulandı |
@@ -180,7 +189,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | — | **Phase 31 Mobile API transport (Clubdeck path)** | **Won't (2026-11-29)** — mobile sign-in is reCAPTCHA-gated; code never delivered without a valid `rc_token`; faking it is forbidden |
 | 1 | **0.7 Review fixes (2026-10-11 #2)** — navigation guard, packaged recorder, clip worklet path, auto-armed clip buffer, 429/visibility, CORS proxy token leak | Uygulandı |
 | 1b | **0.8 Followers / following / friends lists** — bundle scan + labeled UI hunt; live UI uses only counts + mutual lists | Uygulandı for counts, mutual names, and chat people. The public web bundle does not contain get_followers, get_following, or get_online_friends. get_friend_zone_match and get_social_club_members are in-bundle and not called. The labeled click-through still needs a signed-in session. |
-| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done; 24.1–24.7 done. **Active order (2026-12-29):** 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7, then STOP. Parked: Phase 28, Phase 30, 23.5, ST-9. |
+| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done; 24.1–24.7 done. **Active order (2026-12-29):** 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7 done; STOPPED until the owner runs LIVE-CHECK §6. Parked: Phase 28, Phase 30, 23.5, ST-9. |
 | — | **10.1** / **10.2** / **10.4** / **10.5** / **11.0** / **11.8 (warn)** | Uygulandı |
 | 1c | **0.9 / 12.2 Verified by use** — request log + in-app triage (no recorder) | Uygulandı. Verified by use: endpoints the owner exercises become `observed` via userData `api-log` + startup triage / `npm run api:triage` (list grows with normal use). |
 | 2 | **0.6 Community Guidelines risk** — hidden reCAPTCHA sign-in, polling, recording, distribution | Uygulandı (code). Sign-in is a visible clubhouse.com window, polling pauses when the window is hidden, recording is opt-in, and there is no publish config. A public release is still your decision. |

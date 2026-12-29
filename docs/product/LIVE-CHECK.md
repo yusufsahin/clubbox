@@ -59,3 +59,20 @@ Once each:
 4. Tell the agent: **29.2** (or paste the report path).
 
 Manual ghost checks from earlier phases (optional same session): quit mid-room (24.6), unplug USB mic (24.4), TR phone sign-in once (27.1).
+
+## 6. Microphone, music and audio setup (Phase 32)
+
+Host your own friends-only room in Clubbox and listen on a second device (your phone, with headphones, away from the PC mic). These steps are judged by ear; the api-log cannot score them. Write pass or fail in the Result column yourself.
+
+Before you start: upload a sound of at least 90 s under Settings › Sounds, and have VB-Cable and a USB mic ready.
+
+| # | Action | Pass when | Result |
+| --- | --- | --- | --- |
+| A1 | Speak at a steady level with the Mic level slider at 20%, then at 100%. | The second device hears a clearly different loudness. | |
+| A2 | Toggle Music Mode on and off while live. Then mute, toggle it again, and unmute. | Audio comes back each time while live. While muted, the mic stays muted and the second device hears nothing. | |
+| A3 | Send music through VB-Cable (External audio = CABLE Output). Play a short pad, then the 90 s pad. | Pads are heard over the music, including the start of the first one, and the 90 s pad plays to the end. | |
+| A4 | With cable music playing, turn off Music in the room bar. Speak and play a pad. | Only the music stops. The mic and pads are still heard. | |
+| A5 | Set Clubbox speakers to an output other than the Windows default, choose System audio (Windows) as External audio, and play music on the default output. Have the second device speak. | The music is heard on the second device, and its own voice does not come back as an echo. | |
+| A6 | While speaking into the USB mic, unplug it and keep talking into the fallback mic. | The second device hears you on the default mic within 2 s. | |
+| A7 | In Room details, apply a voice effect (for example Robot) and speak for about 10 s. Then apply None. | The effect is heard on the second device, and your normal voice returns afterwards. "Voice effects are heard only by you" means a fail. | |
+| A8 | Open music setup › Setup 1. Set External to CABLE Output and Clubbox speakers to CABLE Input (newer drivers call it "Speakers (VB-Audio Virtual Cable)"), then press Apply. | The wizard stays open and says the speakers cannot be the same cable. | |
