@@ -37,7 +37,7 @@ export class AudioEngine {
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private broadcastDest: MediaStreamAudioDestinationNode | null = null;
-  /** Soundpad + external only — published as the second Agora track (not the mic). */
+  /** Soundpad only — published as its own Agora track. */
   private extrasDest: MediaStreamAudioDestinationNode | null = null;
   /** Mic (+ voice effect) only — for Agora processed-custom publish (G-20). */
   private voiceDest: MediaStreamAudioDestinationNode | null = null;
@@ -58,6 +58,8 @@ export class AudioEngine {
   private externalOwnedExternally = false;
   /** Agora extras send (0–1). Set by AgoraVoiceEngine. */
   public onExternalSendLevel: ((gain: number) => void) | null = null;
+  /** True when the first sound starts, false when the last one ends. */
+  public onSoundsActive: ((active: boolean) => void) | null = null;
   /** Last constraints / capture mode used for the external channel (tests / diagnostics). */
   public lastExternalConstraints: MediaTrackConstraints | null = null;
   public lastExternalCapture: 'device' | 'system' | null = null;
@@ -402,10 +404,7 @@ export class AudioEngine {
     return track;
   }
 
-  /**
-   * Soundboard + VB-Cable / system audio, without the mic. Agora keeps
-   * createMicrophoneAudioTrack for voice and publishes this as a second track.
-   */
+  /** Soundboard only. Agora publishes this beside the mic and external tracks. */
   public getBroadcastExtrasTrack(): MediaStreamTrack | null {
     this.initContextIfNeeded();
     this.refreshExtrasDestination();
@@ -451,7 +450,7 @@ export class AudioEngine {
     if (this.soundpadGain) {
       this.soundpadGain.connect(this.broadcastDest);
     }
-    this.refreshExtrasDestination(true);
+    this.refreshExtrasDestination();
     if (this.micGain) this.wireMicEffects();
     if (this.externalSource) this.wireExternalGraph();
     console.log('[Clubbox] broadcast destination refreshed');
@@ -468,7 +467,6 @@ export class AudioEngine {
     }
     this.extrasDest = this.ctx.createMediaStreamDestination();
     this.soundpadGain?.connect(this.extrasDest);
-    if (this.externalSource && !force) this.wireExternalGraph();
   }
 
   public addRemoteTrack(uid: string | number, track: MediaStreamTrack): void {
@@ -851,19 +849,26 @@ export class AudioEngine {
     this.applyExternalGain();
   }
 
-  private applyExternalGain(): void {
+  /** External level after mute and ducking. */
+  public getExternalSendLevel(): number {
     const plan = planExternalRouting({
       active: !!this.externalStream || !!this.externalSource,
       muted: this.externalMuted,
       monitor: this.externalMonitor,
       volume: this.externalVolume,
     });
-    const gain = plan.openGain * this.externalDuckState.multiplier;
+    return plan.openGain * this.externalDuckState.multiplier;
+  }
+
+  private applyExternalGain(): void {
+    const gain = this.getExternalSendLevel();
     if (this.externalGain && this.ctx) {
+      // An adopted Agora track is already post-gain.
+      const local = this.externalOwnedExternally ? (gain > 0 ? 1 : 0) : gain;
       const now = this.ctx.currentTime;
       this.externalGain.gain.cancelScheduledValues(now);
       this.externalGain.gain.setValueAtTime(this.externalGain.gain.value, now);
-      this.externalGain.gain.setTargetAtTime(gain, now, 0.01);
+      this.externalGain.gain.setTargetAtTime(local, now, 0.01);
     }
     this.onExternalSendLevel?.(gain);
   }
@@ -886,7 +891,6 @@ export class AudioEngine {
     });
     if (plan.toBroadcast) {
       this.externalGain.connect(this.broadcastDest);
-      if (this.extrasDest) this.externalGain.connect(this.extrasDest);
     }
     if (plan.toRecord) this.externalGain.connect(this.recordMix);
     if (plan.toMonitor) this.externalGain.connect(this.masterGain);
@@ -955,6 +959,10 @@ export class AudioEngine {
 
   public getExternalLevel(): number {
     return this.externalLevel;
+  }
+
+  public getExternalMediaTrack(): MediaStreamTrack | null {
+    return this.externalStream?.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
   }
 
   public isExternalActive(): boolean {
@@ -1108,13 +1116,20 @@ export class AudioEngine {
       }
       this.safeDisconnect(voice);
     }
+    const wasActive = this.activeVoices.size > 0;
     this.activeVoices.clear();
+    if (wasActive) this.onSoundsActive?.(false);
+  }
+
+  public hasActiveSounds(): boolean {
+    return this.activeVoices.size > 0;
   }
 
   private trackVoice(node: AudioScheduledSourceNode): void {
     this.activeVoices.add(node);
+    if (this.activeVoices.size === 1) this.onSoundsActive?.(true);
     node.addEventListener('ended', () => {
-      this.activeVoices.delete(node);
+      if (this.activeVoices.delete(node) && this.activeVoices.size === 0) this.onSoundsActive?.(false);
     }, { once: true });
   }
 

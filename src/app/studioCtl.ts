@@ -128,9 +128,7 @@ export function setupHotkeys(this: ClubboxApp) {
         if (fx) {
           if (!this.currentChannel || !this.isMeSpeaker()) return;
           e.preventDefault();
-          audioEngine.playSoundEffect(fx.id);
-          void agoraVoice.onPadPlay();
-          this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+          void playPad(this, fx.id);
         }
       }
 
@@ -166,9 +164,7 @@ export function handleGlobalShortcut(this: ClubboxApp, action: string) : void {
     if (!pad) return;
     const fx = audioEngine.soundEffects.find((item) => item.hotkey === pad[1]);
     if (!fx) return;
-    audioEngine.playSoundEffect(fx.id);
-    void agoraVoice.onPadPlay();
-    this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+    void playPad(this, fx.id);
   }
 
 export function updateVuMeter(this: ClubboxApp, vol: number) {
@@ -536,3 +532,13 @@ export function wireStudioCtl(proto: ClubboxApp): void {
   proto.publishShortcuts = publishShortcuts;
   proto.isShortcutAction = isShortcutAction;
 }
+
+/** Every way to trigger a pad: get its track published first, then play. */
+export async function playPad(app: ClubboxApp, id: string): Promise<void> {
+    const fx = audioEngine.soundEffects.find((item) => item.id === id);
+    if (!fx) return;
+    app.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+    // A failed or slow publish still plays the pad here.
+    if (agoraVoice.isInChannel()) await agoraVoice.preparePadPlay();
+    audioEngine.playSoundEffect(id);
+  }

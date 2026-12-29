@@ -1,4 +1,4 @@
-﻿import { ClubhouseApiError, clubhouseClient } from '../api/client';
+import { ClubhouseApiError, clubhouseClient } from '../api/client';
 import { emptyRoomSession } from '../api/guards';
 import type { CreateChannelTargets } from '../api/createComposer';
 import { conversationKind } from '../api/roomActions';
@@ -8,7 +8,7 @@ import { talkPartners, type PeopleListKind } from '../api/relationship';
 import type { ClubboxAppCtlMethods } from './ctlMethods.ts';
 import { electronAPI } from './electronApi.ts';
 import { stageControlFlags } from './roomCtl.ts';
-import { reportMicLost, selectMicDevice, setMicLevel, switchMusicProfile } from './studioCtl.ts';
+import { playPad, reportMicLost, selectMicDevice, setMicLevel, switchMusicProfile } from './studioCtl.ts';
 import { wireAppControllers } from './wireControllers.ts';
 
 import { PubNubRoomSource } from '../api/pubnubRoomSource';
@@ -916,7 +916,7 @@ export class ClubboxApp {
       audioEngine.setExternalDeviceId('');
       this.audioPrefs.externalDeviceId = '';
       this.saveAudioPrefs();
-      void agoraVoice.ensureExtrasPublished();
+      void agoraVoice.ensureExternalPublished();
       this.renderRoomDetails();
       this.renderCockpit();
       return;
@@ -944,8 +944,8 @@ export class ClubboxApp {
     audioEngine.setExternalDeviceId(deviceId);
     this.saveAudioPrefs();
     if (agoraVoice.isInChannel()) {
-      await agoraVoice.ensureExtrasPublished();
-      if (!agoraVoice.extrasIsLive() && !audioEngine.isExternalActive()) {
+      await agoraVoice.ensureExternalPublished();
+      if (!agoraVoice.externalIsLive() && !audioEngine.isExternalActive()) {
         this.showToast(t('externalAudioOff'), '🔊');
       }
     } else {
@@ -1049,10 +1049,10 @@ export class ClubboxApp {
     this.audioSetupChecks = planCableCheck({
       devices: [...this.audioSetupInputs, ...this.audioSetupOutputs],
       draft: this.audioSetupDraft,
-      signalHeard: audioEngine.isExternalActive() || agoraVoice.extrasIsLive() || audioEngine.getExternalLevel() > 0.02,
+      signalHeard: audioEngine.isExternalActive() || agoraVoice.externalIsLive() || audioEngine.getExternalLevel() > 0.02,
       channelCount: typeof settings.channelCount === 'number' ? settings.channelCount : undefined,
       sampleRate: typeof settings.sampleRate === 'number' ? settings.sampleRate : undefined,
-      extrasLive: agoraVoice.extrasIsLive() || audioEngine.isExternalActive(),
+      extrasLive: agoraVoice.externalIsLive() || audioEngine.isExternalActive(),
     });
     this.audioSetupChecking = false;
     this.renderAudioSetup();
@@ -1849,7 +1849,6 @@ export class ClubboxApp {
         break;
       case 'toggle-music-mute':
         audioEngine.setExternalMuted(!audioEngine.getExternalMuted());
-        agoraVoice.setExtrasSendVolume(audioEngine.getExternalMuted() ? 0 : audioEngine.getExternalVolume());
         this.renderCockpit();
         this.renderRoomDetails();
         break;
@@ -2300,10 +2299,7 @@ export class ClubboxApp {
       case 'play-sound': {
         const id = el.dataset.fxId;
         if (!id) return;
-        audioEngine.playSoundEffect(id);
-        void agoraVoice.onPadPlay();
-        const fx = audioEngine.soundEffects.find((item) => item.id === id);
-        if (fx) this.showToast(t('soundNamed', { name: fx.name }), fx.icon);
+        void playPad(this, id);
         break;
       }
       case 'edit-sound': {

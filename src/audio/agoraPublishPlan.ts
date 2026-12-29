@@ -1,16 +1,36 @@
 /** Which local Agora tracks to publish. Mic stays on the SDK capture path. */
 
-export function agoraPublishTracks<T>(mic: T | null, extras: T | null): T[] {
-  const tracks: T[] = [];
-  if (mic) tracks.push(mic);
-  if (extras) tracks.push(extras);
-  return tracks;
+export function agoraPublishTracks<T>(mic: T | null, ...extras: Array<T | null>): T[] {
+  return [mic, ...extras].filter((track): track is T => !!track);
 }
 
 export type ExtrasCaptureMode = 'agora-mic' | 'custom-dest' | 'none';
 
-/** Sentinel device id when extras are soundboard-only (no external/system device). */
-export const PADS_EXTRAS_DEVICE_ID = '__pads__';
+/** How long the pads track stays published after the last sound ended. */
+export const PADS_IDLE_MS = 60_000;
+/** Longest a pad waits for its track before playing anyway. */
+export const PAD_PUBLISH_WAIT_MS = 1500;
+
+/** The pads track is independent of any external device. */
+export function padsTrackAllowed(input: { isSpeaker: boolean; padsLoaded: boolean }): boolean {
+  return input.isSpeaker && input.padsLoaded;
+}
+
+export type SendLevel = { volume: number; muted: boolean };
+
+/** SDK volume (0–100) and mute for a linear send gain. */
+export function sendLevelFor(gain: number): SendLevel {
+  const volume = Math.max(0, Math.min(100, Math.round(gain * 100)));
+  return { volume, muted: volume <= 0 };
+}
+
+/** Only the SDK calls needed to move from `prev` to `next`. */
+export function sendLevelChanges(prev: SendLevel | null, next: SendLevel): Partial<SendLevel> {
+  const changes: Partial<SendLevel> = {};
+  if (!prev || prev.volume !== next.volume) changes.volume = next.volume;
+  if ((prev?.muted ?? false) !== next.muted) changes.muted = next.muted;
+  return changes;
+}
 
 /**
  * Decide how to capture the extras (non-mic) Agora track.

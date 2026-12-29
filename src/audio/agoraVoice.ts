@@ -14,8 +14,13 @@ import {
   extrasCaptureModeFor,
   extrasNeedRepublish,
   keepMicMuteOnRepublish,
-  PADS_EXTRAS_DEVICE_ID,
+  PAD_PUBLISH_WAIT_MS,
+  PADS_IDLE_MS,
+  padsTrackAllowed,
+  sendLevelChanges,
+  sendLevelFor,
   voicePublishPlan,
+  type SendLevel,
 } from './agoraPublishPlan';
 import { SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
 import { AGORA_APP_ID_FALLBACK, clubhouseClient } from '../api/client';
@@ -28,7 +33,7 @@ import {
   type ReconnectPolicy,
 } from './agoraErrors';
 import { planMicrophoneChange, planPlaybackChange } from './agoraDeviceHotSwap';
-import { ExclusiveAsync } from './agoraLifecycle';
+import { ExclusiveAsync, raceWithTimeout } from './agoraLifecycle';
 import {
   diffSpeakingFlags,
   SPEAKING_SAMPLE_MS,
@@ -60,7 +65,7 @@ export type AgoraJoinResult = {
 };
 
 export type AgoraSendStat = {
-  kind: 'mic' | 'extras';
+  kind: 'mic' | 'external' | 'pads';
   sendBitrate: number;
   sendVolumeLevel: number;
   muted: boolean;
@@ -76,10 +81,14 @@ export type AgoraSendStat = {
 export class AgoraVoiceEngine {
   private client: IAgoraRTCClient | null = null;
   private localAudioTrack: ILocalAudioTrack | null = null;
-  /** Soundboard + VB-Cable / system audio (no mic). */
-  private extrasAudioTrack: ILocalAudioTrack | null = null;
-  private extrasDeviceId = '';
-  private extrasMusicMode = false;
+  /** VB-Cable / system audio. The SDK mixes it with the mic and pads tracks. */
+  private externalTrack: ILocalAudioTrack | null = null;
+  private externalDeviceId = '';
+  private externalMusicMode = false;
+  private externalIsCustom = false;
+  private externalSendLevel: SendLevel | null = null;
+  /** Soundboard only. */
+  private padsTrack: ILocalAudioTrack | null = null;
   /** Only used when falling back to createCustomAudioTrack. */
   private publishedClone: MediaStreamTrack | null = null;
   private isJoined: boolean = false;
@@ -106,8 +115,7 @@ export class AgoraVoiceEngine {
   /** G-21: custom MediaStreamDestination tracks observed sending. null = not measured yet. */
   private customTrackSends: boolean | null = null;
   private extrasSendingSeenAt = 0;
-  private extrasSilenceTimer: ReturnType<typeof setTimeout> | null = null;
-  private extrasStatsLogged = false;
+  private padsIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private processedVoiceTrack: ILocalAudioTrack | null = null;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -208,7 +216,7 @@ export class AgoraVoiceEngine {
       const now = Date.now();
       this.micRecoveries = now - this.lastMicRecoveryAt < 10_000 ? this.micRecoveries + 1 : 1;
       this.lastMicRecoveryAt = now;
-      await this.unpublishLocal();
+      await this.unpublishLocal({ keepPads: true });
       audioEngine.stopMicrophone();
       audioEngine.setInputDeviceId('');
       try {
@@ -341,7 +349,7 @@ export class AgoraVoiceEngine {
 
   public getSendStats(): AgoraSendStat[] {
     const out: AgoraSendStat[] = [];
-    const push = (kind: 'mic' | 'extras', track: ILocalAudioTrack | null) => {
+    const push = (kind: AgoraSendStat['kind'], track: ILocalAudioTrack | null) => {
       if (!track) return;
       let sendBitrate = 0;
       let sendVolumeLevel = 0;
@@ -361,81 +369,141 @@ export class AgoraVoiceEngine {
       if (!sendVolumeLevel && volume > 0) {
         sendVolumeLevel = Math.round(volume * 32767);
       }
-      let muted = false;
-      try {
-        const enabled = track.getMediaStreamTrack()?.enabled;
-        muted = enabled === false;
-      } catch {
-        // keep muted = false when the track handle is gone
-      }
-      out.push({ kind, sendBitrate, sendVolumeLevel, muted });
+      out.push({ kind, sendBitrate, sendVolumeLevel, muted: track.muted === true });
     };
     push('mic', this.processedVoiceTrack ?? this.localAudioTrack);
-    push('extras', this.extrasAudioTrack);
+    push('external', this.externalTrack);
+    push('pads', this.padsTrack);
     return out;
   }
 
   /** Sample send stats; update G-21 flag and extrasSendingRecently. */
   public sampleSendStats(): AgoraSendStat[] {
     const stats = this.getSendStats();
-    const extras = stats.find((s) => s.kind === 'extras');
-    if (extras && extras.sendBitrate > 0 && extras.sendVolumeLevel > 0) {
+    for (const stat of stats) {
+      if (stat.kind === 'mic' || stat.sendBitrate <= 0 || stat.sendVolumeLevel <= 0) continue;
       this.extrasSendingSeenAt = Date.now();
-      if (this.customTrackSends !== true) {
-        this.customTrackSends = true;
-        console.log('[AgoraRTC] custom extras track sending', {
-          sendBitrate: extras.sendBitrate,
-          sendVolumeLevel: extras.sendVolumeLevel,
-        });
+      const custom = stat.kind === 'pads' ? this.padsTrack : this.externalIsCustom ? this.externalTrack : null;
+      // Mixed tracks share one set of SDK stats, so this track must carry audio itself.
+      if (custom && this.customTrackSends !== true && this.trackLevel(custom) > 0) {
+        this.markCustomTrackSends(stat);
       }
     }
     return stats;
   }
 
-  private clearExtrasSilenceTimer(): void {
-    if (this.extrasSilenceTimer) {
-      clearTimeout(this.extrasSilenceTimer);
-      this.extrasSilenceTimer = null;
+  private markCustomTrackSends(stat: { sendBitrate: number; sendVolumeLevel: number }): void {
+    this.customTrackSends = true;
+    console.log('[AgoraRTC] custom track sending', {
+      sendBitrate: stat.sendBitrate,
+      sendVolumeLevel: stat.sendVolumeLevel,
+    });
+  }
+
+  private trackLevel(track: ILocalAudioTrack): number {
+    try {
+      return track.getVolumeLevel();
+    } catch {
+      return 0;
     }
   }
 
-  private armExtrasSilenceTimer(): void {
-    this.clearExtrasSilenceTimer();
-    // Pad-only extras: drop the second stream after 60 s of silence.
-    if (this.extrasDeviceId !== PADS_EXTRAS_DEVICE_ID) return;
-    this.extrasSilenceTimer = setTimeout(() => {
-      this.extrasSilenceTimer = null;
-      if (this.extrasDeviceId === PADS_EXTRAS_DEVICE_ID) {
-        void this.unpublishExtrasOnly();
-        console.log('[AgoraRTC] pad extras unpublished after 60s silence');
-      }
-    }, 60_000);
+  private clearPadsIdleTimer(): void {
+    if (this.padsIdleTimer) {
+      clearTimeout(this.padsIdleTimer);
+      this.padsIdleTimer = null;
+    }
+  }
+
+  /** Drop the pads track after 60 s without any playing sound. */
+  private armPadsIdleTimer(): void {
+    this.clearPadsIdleTimer();
+    if (!this.padsTrack || audioEngine.hasActiveSounds()) return;
+    this.padsIdleTimer = setTimeout(() => {
+      this.padsIdleTimer = null;
+      void this.publishGate.run(async () => {
+        if (audioEngine.hasActiveSounds() || this.padsIdleTimer) return;
+        await this.unpublishPads();
+        console.log('[AgoraRTC] pads track unpublished after 60s silence');
+      });
+    }, PADS_IDLE_MS);
   }
 
   /**
-   * First pad play in a room: lazily publish the extras custom track (G-19).
-   * No-op when an external device already drives extras, or when not a speaker.
+   * Lazily publish the pads track before a pad plays (G-19). Resolves false when
+   * the track is unavailable or slower than PAD_PUBLISH_WAIT_MS; never rejects.
    */
-  public async onPadPlay(): Promise<void> {
-    if (!this.client || !this.isJoined || !this.isSpeaker) return;
-    this.armExtrasSilenceTimer();
-    const deviceId = audioEngine.getExternalDeviceId();
-    if (deviceId) {
-      await this.ensureExtrasPublished();
-      return;
-    }
-    if (this.extrasAudioTrack && this.extrasDeviceId === PADS_EXTRAS_DEVICE_ID) return;
-    await this.ensureExtrasPublished({ forPads: true });
+  public preparePadPlay(): Promise<boolean> {
+    if (!this.client || !this.isJoined || !this.isSpeaker) return Promise.resolve(false);
+    this.clearPadsIdleTimer();
+    const ready = this.publishGate.run(() => this.ensurePadsPublishedExclusive()).catch((err) => {
+      console.warn('[AgoraRTC] pads publish failed:', this.formatAgoraError(err));
+      return false;
+    });
+    return raceWithTimeout(ready, PAD_PUBLISH_WAIT_MS, false);
   }
 
-  private currentExtrasMode(forPads = false): ReturnType<typeof extrasCaptureModeFor> {
-    const deviceId = audioEngine.getExternalDeviceId();
-    return extrasCaptureModeFor({
-      deviceId: deviceId || (forPads ? null : deviceId),
-      systemId: SYSTEM_AUDIO_DEVICE_ID,
-      padsLoaded: audioEngine.soundEffects.length > 0,
-      isSpeaker: this.isSpeaker,
+  private async ensurePadsPublishedExclusive(): Promise<boolean> {
+    if (!this.client || !this.isJoined) return false;
+    if (!padsTrackAllowed({ isSpeaker: this.isSpeaker, padsLoaded: audioEngine.soundEffects.length > 0 })) return false;
+    if (this.padsTrack) {
+      this.armPadsIdleTimer();
+      return true;
+    }
+    const AgoraRTC = await this.loadSdk();
+    await this.ensureRunningContext();
+    const media = audioEngine.getBroadcastExtrasTrack();
+    if (!media || media.readyState !== 'live') return false;
+    const track = AgoraRTC.createCustomAudioTrack({
+      mediaStreamTrack: media,
+      encoderConfig: agoraExtrasProfile(audioEngine.getIsMusicMode()).encoderConfig,
     });
+    try {
+      await this.client.publish([track]);
+    } catch (err) {
+      this.closeTrack(track);
+      throw err;
+    }
+    this.padsTrack = track;
+    audioEngine.onSoundsActive = (active) => {
+      if (active) this.clearPadsIdleTimer();
+      else this.armPadsIdleTimer();
+    };
+    // Covers a publish that finished after its pad already ended.
+    this.armPadsIdleTimer();
+    console.log('[AgoraRTC] published pads track');
+    void this.logPublishStats('pads');
+    return true;
+  }
+
+  private async unpublishPads(): Promise<void> {
+    this.clearPadsIdleTimer();
+    const track = this.padsTrack;
+    this.padsTrack = null;
+    if (track) await this.dropTrack(track);
+  }
+
+  private async ensureRunningContext(): Promise<void> {
+    const ctx = await audioEngine.ensureAudioContextRunning();
+    void this.logAgora('agora_extras_ctx', ctx.state === 'running', 'ctx', `state=${ctx.state};sr=${ctx.sampleRate}`);
+  }
+
+  private async dropTrack(track: ILocalAudioTrack): Promise<void> {
+    try {
+      await this.client?.unpublish([track]);
+    } catch {
+      // never published
+    }
+    this.closeTrack(track);
+  }
+
+  private closeTrack(track: ILocalAudioTrack): void {
+    try {
+      track.stop();
+      track.close();
+    } catch {
+      // already closed
+    }
   }
 
   private routeRemoteAudio(user: IAgoraRTCRemoteUser): void {
@@ -759,7 +827,7 @@ export class AgoraVoiceEngine {
       if (!this.client || !this.isJoined || !this.isSpeaker) return false;
       if (this.localAudioTrack && !this.endedMicTracks.has(this.localAudioTrack)) return true;
       try {
-        if (this.localAudioTrack) await this.unpublishLocal();
+        if (this.localAudioTrack) await this.unpublishLocal({ keepPads: true });
         await this.publishBroadcastExclusive(isMusicMode, { alreadyLive: true });
         return true;
       } catch (err) {
@@ -821,7 +889,8 @@ export class AgoraVoiceEngine {
 
   private async republishExclusive(isMusicMode: boolean): Promise<void> {
     if (!this.client || !this.isJoined || !this.isSpeaker) return;
-    await this.unpublishLocal();
+    // A playing pad keeps its track across the profile change.
+    await this.unpublishLocal({ keepPads: true });
     await this.publishBroadcastExclusive(isMusicMode, { alreadyLive: true });
     await this.syncVoiceEffectExclusive();
   }
@@ -885,14 +954,11 @@ export class AgoraVoiceEngine {
     // Feed Agora's live track into the local graph for VU / monitor (no second capture).
     audioEngine.adoptMicrophoneTrack(track.getMediaStreamTrack());
     const media = track.getMediaStreamTrack();
-    audioEngine.onExternalSendLevel = (gain) => {
-      this.setExtrasSendVolume(gain);
-    };
     if (audioEngine.getIsMuted() !== startMuted) {
       await this.setMuted(audioEngine.getIsMuted());
     }
     if (audioEngine.getExternalDeviceId()) {
-      await this.ensureExtrasPublished();
+      await this.ensureExternalPublishedExclusive();
     }
     console.log(
       '[AgoraRTC] published createMicrophoneAudioTrack',
@@ -901,7 +967,7 @@ export class AgoraVoiceEngine {
       `music=${isMusicMode ? 'on' : 'off'}`,
       `encoder=${micProfile.encoderConfig}`,
       `AEC=${micProfile.AEC}`,
-      `extras=${this.extrasAudioTrack ? 'yes' : 'no'}`,
+      `external=${this.externalTrack ? 'yes' : 'no'}`,
     );
     await this.syncAiNoiseProcessor();
   }
@@ -1030,104 +1096,96 @@ export class AgoraVoiceEngine {
     }
   }
 
-  /**
-   * Publish extras: VB-Cable (agora-mic), system audio / pads (custom-dest).
-   * Pad-only path is lazy — call with forPads after the first pad play (G-19).
-   */
-  public async ensureExtrasPublished(opts: { forPads?: boolean } = {}): Promise<void> {
-    if (!this.client || !this.isJoined || !this.isSpeaker) return;
+  /** Publish the external source: VB-Cable (SDK capture) or system audio (custom track). */
+  public ensureExternalPublished(): Promise<boolean> {
+    return this.publishGate.run(() => this.ensureExternalPublishedExclusive());
+  }
+
+  private async ensureExternalPublishedExclusive(): Promise<boolean> {
+    if (!this.client || !this.isJoined || !this.isSpeaker) return false;
     const deviceId = audioEngine.getExternalDeviceId();
-    const mode = this.currentExtrasMode(opts.forPads === true);
+    const mode = extrasCaptureModeFor({
+      deviceId,
+      systemId: SYSTEM_AUDIO_DEVICE_ID,
+      padsLoaded: false,
+      isSpeaker: this.isSpeaker,
+    });
     if (mode === 'none') {
-      await this.unpublishExtrasOnly();
-      return;
+      await this.unpublishExternal();
+      return false;
     }
-    const publishedId = deviceId || (mode === 'custom-dest' ? PADS_EXTRAS_DEVICE_ID : '');
     const isMusicMode = audioEngine.getIsMusicMode();
     if (!extrasNeedRepublish({
-      haveTrack: !!this.extrasAudioTrack,
-      deviceId: publishedId,
-      publishedDeviceId: this.extrasDeviceId,
+      haveTrack: !!this.externalTrack,
+      deviceId,
+      publishedDeviceId: this.externalDeviceId,
       musicMode: isMusicMode,
-      publishedMusicMode: this.extrasMusicMode,
+      publishedMusicMode: this.externalMusicMode,
     })) {
-      this.applyExtrasSendVolume(deviceId);
-      return;
+      this.setExternalSendVolume(audioEngine.getExternalSendLevel());
+      return true;
     }
-    await this.unpublishExtrasOnly();
+    await this.unpublishExternal();
     const AgoraRTC = await this.loadSdk();
-    const extrasProfile = agoraExtrasProfile(isMusicMode);
+    const profile = agoraExtrasProfile(isMusicMode);
+    audioEngine.onExternalSendLevel = (gain) => {
+      this.setExternalSendVolume(gain);
+    };
     try {
       if (mode === 'agora-mic') {
         audioEngine.releaseExternal();
-        this.extrasAudioTrack = await AgoraRTC.createMicrophoneAudioTrack({
+        const track = await AgoraRTC.createMicrophoneAudioTrack({
           microphoneId: deviceId,
-          encoderConfig: extrasProfile.encoderConfig,
-          AEC: extrasProfile.AEC,
-          ANS: extrasProfile.ANS,
-          AGC: extrasProfile.AGC,
+          encoderConfig: profile.encoderConfig,
+          AEC: profile.AEC,
+          ANS: profile.ANS,
+          AGC: profile.AGC,
         });
-        audioEngine.adoptExternalTrack(this.extrasAudioTrack.getMediaStreamTrack());
+        this.externalTrack = track;
+        // Apply gain first so the adopted track is the post-gain one.
+        this.setExternalSendVolume(audioEngine.getExternalMuted() ? 0 : audioEngine.getExternalVolume());
+        audioEngine.adoptExternalTrack(track.getMediaStreamTrack());
       } else {
-        const ctx = await audioEngine.ensureAudioContextRunning();
-        void this.logAgora(
-          'agora_extras_ctx',
-          ctx.state === 'running',
-          'ctx',
-          `state=${ctx.state};sr=${ctx.sampleRate}`,
-        );
-        audioEngine.refreshExtrasDestination(true);
-        const extras = audioEngine.getBroadcastExtrasTrack();
-        if (!extras || extras.readyState !== 'live') return;
-        this.extrasAudioTrack = AgoraRTC.createCustomAudioTrack({
-          mediaStreamTrack: extras,
-          encoderConfig: extrasProfile.encoderConfig,
+        await this.ensureRunningContext();
+        const media = audioEngine.getExternalMediaTrack();
+        if (!media) return false;
+        this.externalTrack = AgoraRTC.createCustomAudioTrack({
+          mediaStreamTrack: media,
+          encoderConfig: profile.encoderConfig,
         });
+        this.externalIsCustom = true;
+        this.setExternalSendVolume(audioEngine.getExternalSendLevel());
       }
-      await this.client.publish([this.extrasAudioTrack]);
-      this.extrasDeviceId = publishedId;
-      this.extrasMusicMode = isMusicMode;
-      this.extrasStatsLogged = false;
-      this.applyExtrasSendVolume(deviceId);
-      if (publishedId === PADS_EXTRAS_DEVICE_ID) this.armExtrasSilenceTimer();
-      console.log('[AgoraRTC] published extras', mode, extrasProfile.encoderConfig, publishedId || '(pads)');
-      void this.logExtrasPublishStats();
+      await this.client.publish([this.externalTrack]);
+      this.externalDeviceId = deviceId;
+      this.externalMusicMode = isMusicMode;
+      console.log('[AgoraRTC] published external', mode, profile.encoderConfig);
+      void this.logPublishStats('external');
+      return true;
     } catch (err) {
-      console.warn('[AgoraRTC] extras publish failed:', this.formatAgoraError(err));
-      this.closeExtrasTrack();
-      if (mode === 'agora-mic' && deviceId) {
+      console.warn('[AgoraRTC] external publish failed:', this.formatAgoraError(err));
+      this.closeExternalTrack();
+      if (mode === 'agora-mic') {
         await audioEngine.startExternal(deviceId);
       }
+      return false;
     }
   }
 
-  private applyExtrasSendVolume(deviceId: string): void {
-    if (!deviceId) {
-      this.setExtrasSendVolume(1);
-      return;
-    }
-    this.setExtrasSendVolume(audioEngine.getExternalMuted() ? 0 : audioEngine.getExternalVolume());
-  }
-
-  private async logExtrasPublishStats(): Promise<void> {
-    if (this.extrasStatsLogged) return;
-    this.extrasStatsLogged = true;
-    // Give the encoder a moment before sampling.
-    await new Promise((r) => setTimeout(r, 400));
-    const stats = this.sampleSendStats();
-    const extras = stats.find((s) => s.kind === 'extras');
+  private async logPublishStats(kind: 'external' | 'pads'): Promise<void> {
+    // The SDK computes bitrate from two samples about 1 s apart.
+    await new Promise((r) => {
+      const timer = setTimeout(r, 2500);
+      (timer as { unref?: () => void }).unref?.();
+    });
+    const stat = this.sampleSendStats().find((s) => s.kind === kind);
+    if (!stat) return;
     void this.logAgora(
       'agora_extras_stats',
-      !!(extras && extras.sendBitrate > 0),
+      stat.sendBitrate > 0,
       'stats',
-      extras
-        ? `bitrate=${extras.sendBitrate};vol=${extras.sendVolumeLevel};muted=${extras.muted ? 1 : 0}`
-        : 'no_extras',
+      `${kind};bitrate=${stat.sendBitrate};vol=${stat.sendVolumeLevel};muted=${stat.muted ? 1 : 0}`,
     );
-    if (extras && extras.sendBitrate <= 0 && extras.sendVolumeLevel <= 0) {
-      // Soft signal — live gate (task step 3) needs owner confirmation via Connection status.
-      if (this.customTrackSends == null) this.customTrackSends = false;
-    }
   }
 
   /** Switch mic publish between raw SDK track and processed custom (G-20). */
@@ -1189,66 +1247,60 @@ export class AgoraVoiceEngine {
     }
   }
 
-  public extrasIsLive(): boolean {
-    return !!this.extrasAudioTrack;
+  public externalIsLive(): boolean {
+    return !!this.externalTrack;
   }
 
-  public setExtrasSendVolume(gain: number): void {
-    if (!this.extrasAudioTrack) return;
-    const volume = Math.max(0, Math.min(100, Math.round(gain * 100)));
+  public setExternalSendVolume(gain: number): void {
+    const track = this.externalTrack;
+    if (!track) return;
+    const next = sendLevelFor(gain);
+    const changes = sendLevelChanges(this.externalSendLevel, next);
+    this.externalSendLevel = next;
     try {
-      this.extrasAudioTrack.setVolume(volume);
-    } catch {
-      // older SDK
-    }
-    try {
-      void this.extrasAudioTrack.setMuted(volume <= 0);
-    } catch {
-      // ignore
+      if (changes.volume !== undefined) track.setVolume(changes.volume);
+      if (changes.muted !== undefined) {
+        void track.setMuted(changes.muted).catch((err) => {
+          console.warn('[AgoraRTC] external mute failed:', this.formatAgoraError(err));
+        });
+      }
+    } catch (err) {
+      console.warn('[AgoraRTC] external volume failed:', this.formatAgoraError(err));
     }
   }
 
-  private async unpublishExtrasOnly(): Promise<void> {
-    if (this.client && this.extrasAudioTrack) {
+  private async unpublishExternal(): Promise<void> {
+    if (this.client && this.externalTrack) {
       try {
-        await this.client.unpublish([this.extrasAudioTrack]);
+        await this.client.unpublish([this.externalTrack]);
       } catch {
         // never published
       }
     }
-    this.closeExtrasTrack();
+    this.closeExternalTrack();
   }
 
-  private closeExtrasTrack(): void {
-    this.clearExtrasSilenceTimer();
-    if (this.extrasAudioTrack) {
-      try {
-        this.extrasAudioTrack.stop();
-        this.extrasAudioTrack.close();
-      } catch {
-        // ignore
-      }
-      this.extrasAudioTrack = null;
+  private closeExternalTrack(): void {
+    if (this.externalTrack) {
+      this.closeTrack(this.externalTrack);
+      this.externalTrack = null;
     }
-    this.extrasDeviceId = '';
-    this.extrasMusicMode = false;
+    this.externalDeviceId = '';
+    this.externalMusicMode = false;
+    this.externalIsCustom = false;
+    this.externalSendLevel = null;
   }
 
   private closeProcessedVoiceTrack(): void {
     if (this.processedVoiceTrack) {
-      try {
-        this.processedVoiceTrack.stop();
-        this.processedVoiceTrack.close();
-      } catch {
-        // ignore
-      }
+      this.closeTrack(this.processedVoiceTrack);
       this.processedVoiceTrack = null;
     }
   }
 
-  private async unpublishLocal(): Promise<void> {
+  private async unpublishLocal(opts: { keepPads?: boolean } = {}): Promise<void> {
     const voice = this.processedVoiceTrack ?? this.localAudioTrack;
-    const tracks = agoraPublishTracks(voice, this.extrasAudioTrack);
+    const tracks = agoraPublishTracks(voice, this.externalTrack, opts.keepPads ? null : this.padsTrack);
     if (this.client && tracks.length > 0) {
       try {
         await this.client.unpublish(tracks);
@@ -1263,7 +1315,12 @@ export class AgoraVoiceEngine {
       this.localAudioTrack.close();
       this.localAudioTrack = null;
     }
-    this.closeExtrasTrack();
+    this.closeExternalTrack();
+    if (!opts.keepPads) {
+      this.clearPadsIdleTimer();
+      if (this.padsTrack) this.closeTrack(this.padsTrack);
+      this.padsTrack = null;
+    }
     if (this.publishedClone) {
       this.publishedClone.stop();
       this.publishedClone = null;
@@ -1311,6 +1368,7 @@ export class AgoraVoiceEngine {
     this.joinedAtMs = 0;
     this.onReconnectingCallbacks.forEach((cb) => cb(false));
     audioEngine.onExternalSendLevel = null;
+    audioEngine.onSoundsActive = null;
   }
 
   public isInChannel(): boolean {

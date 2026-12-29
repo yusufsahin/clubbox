@@ -9,7 +9,7 @@ _Last reviewed: 2026-11-29 (code re-baseline, see "Re-baseline 2026-11-29" below
 Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. Run in this order, one commit per task:
 
 - [x] 32.1 — microphone reliability
-- [ ] 32.2 — separate external and pad tracks
+- [x] 32.2 — separate external and pad tracks
 - [ ] 32.3 — Windows system audio
 - [ ] 32.4 — voice effects
 - [ ] 32.5 — music setup wizard
