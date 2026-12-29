@@ -1,9 +1,12 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanElectronEnv } from './electronEnv';
 
+const require = createRequire(import.meta.url);
 const shotDir = path.join(process.cwd(), 'reports', 'theme');
 
 type Session = { app: ElectronApplication; page: Page; dir: string; downloads: string };
@@ -93,3 +96,21 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('a clip needs 5 seconds and survives a room update', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clubbox-clip-'));
+  const child = spawn(require('electron') as string, [path.join(process.cwd(), 'tests/e2e/clipDriver.cjs')], {
+    env: cleanElectronEnv(process.env, { CLUBBOX_FORCE_SANDBOX: '1', CLUBBOX_USER_DATA: dir }),
+    stdio: 'ignore',
+  });
+  try {
+    const result = path.join(dir, 'result.txt');
+    await expect.poll(() => (fs.existsSync(result) ? fs.readFileSync(result, 'utf8') : ''), { timeout: 60_000 }).toBe('completed');
+    const wav = fs.readFileSync(await waitForFile(dir, '.wav'));
+    expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
+    expect((wav.length - 44) / wav.readUInt32LE(28)).toBeGreaterThanOrEqual(5);
+  } finally {
+    child.kill();
+  }
+});

@@ -1,4 +1,5 @@
 import type { SoundEffectItem } from '../api/types';
+import { validateClipDurationSeconds, type ClipResult } from './clipRules';
 import { createVoiceEffectChain, panForUid, type EffectChain } from './effectChain';
 import { externalInputConstraints, SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
 import {
@@ -70,6 +71,7 @@ export class AudioEngine {
   private clipNode: AudioWorkletNode | null = null;
   private clipReady: Promise<boolean> | null = null;
   private clipArmed = false;
+  private clipEpoch = 0;
   private mediaRecorder: MediaRecorder | null = null;
   private recordedChunks: Blob[] = [];
   private remoteNodes = new Map<string, RemoteAudioNodes>();
@@ -1538,37 +1540,49 @@ export class AudioEngine {
   }
 
   public armClip(armed: boolean): void {
+    if (armed === this.clipArmed) return;
     this.clipArmed = armed;
+    this.clipEpoch += 1;
     if (!armed && !this.ctx) return;
     this.initContextIfNeeded();
     void this.clipReady?.then((ready) => {
       if (!ready) return;
-      this.clipNode?.port.postMessage(armed ? 'arm' : 'disarm');
+      this.clipNode?.port.postMessage(this.clipArmed ? 'arm' : 'disarm');
     });
   }
 
-  public saveClip(): Promise<Blob | null> {
+  public saveClip(): Promise<ClipResult> {
     this.initContextIfNeeded();
+    const epoch = this.clipEpoch;
+    const empty: ClipResult = { kind: 'empty' };
     const ready = this.clipReady ?? Promise.resolve(false);
     return ready.then((ok) => {
       const node = this.clipNode;
-      if (!ok || !node) return null;
-      return new Promise<Blob | null>((resolve) => {
-        const finish = (blob: Blob | null) => {
+      if (!ok || !node) return empty;
+      return new Promise<ClipResult>((resolve) => {
+        const finish = (result: ClipResult) => {
+          window.clearTimeout(timer);
           node.port.removeEventListener('message', onMessage);
-          resolve(blob);
+          resolve(result);
         };
         const onMessage = (event: MessageEvent<{ type?: string; sampleRate?: number; left?: Float32Array; right?: Float32Array }>) => {
           if (event.data?.type !== 'clip' || !event.data.left || !event.data.right || !event.data.sampleRate) return;
-          if (event.data.left.length < event.data.sampleRate / 5) {
-            finish(null);
+          const { left, right, sampleRate } = event.data;
+          if (epoch !== this.clipEpoch || !this.clipArmed || left.length === 0) {
+            finish(empty);
             return;
           }
-          finish(encodeStereoWav(event.data.left, event.data.right, event.data.sampleRate));
+          const seconds = left.length / sampleRate;
+          const problem = validateClipDurationSeconds(seconds);
+          if (problem) {
+            finish(problem === 'too_short' ? { kind: 'too_short' } : empty);
+            return;
+          }
+          finish({ kind: 'ok', blob: encodeStereoWav(left, right, sampleRate), seconds });
         };
         node.port.addEventListener('message', onMessage);
+        const timer = window.setTimeout(() => finish(empty), 2000);
         node.port.postMessage('dump');
-        window.setTimeout(() => finish(null), 2000);
       });
     });
   }

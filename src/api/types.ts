@@ -61,6 +61,7 @@ export interface CHChannel {
     tooltip_text?: string;
   };
   is_clips_enabled?: boolean;
+  clips_permission?: number;
   /** Present on some feed cards — used for “running for” on hallway cards. */
   time_created?: string;
   is_handraise_enabled?: boolean;

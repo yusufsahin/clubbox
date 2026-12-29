@@ -177,6 +177,8 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Questions for the owner
 
+- **Q-33.5 (2026-12-29) — which `clips_permission` value allows clips?** Live `join_channel` responses carry a numeric `clips_permission` and no `is_clips_enabled`, so clips stay off in live rooms. The only known value is 0 in a room with replays off. Each live join now writes a `room_clip_flags` line to the local api-log with just that number and `is_replay_enabled`. Could you join one public room where the Clubhouse app allows clips and one where the host turned them off, and note which is which? Clips stay off until that mapping is known.
+
 - **Q-RT-1 (2026-12-29) — unhandled live PubNub events.** The log shows `set_channel_title` (4×), `new_channel_reaction` (9×) and `update_user_capabilities` (1×), listed in `docs/api/realtime.md`. The log keeps key names only, so value types are unknown. Should a later task apply live title changes and reactions? Answered 2026-12-29: **add both** — done.
 - **Q-32.5 (2026-12-29) — groupId matching for unknown devices.** The wizard blocks an external input and speakers that share a groupId when neither has a known cable label. That also blocks a USB interface or headset used as both External and speakers. Keep blocking, or only warn for those? Answered 2026-12-29: **warn and allow Apply** — done.
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?

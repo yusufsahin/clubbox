@@ -264,6 +264,8 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-25 | Overlapping rejoins and leaves sent duplicate `join_channel` / `leave_channel`; late events acted during a leave | `roomCtl.ts` | S2 | Closed in 33.2 — single-flight rejoin and leave |
 | G-26 | An active recording kept running after its permission was removed | `roomCtl.ts` | S2 | Closed in 33.3 |
 | G-27 | No known PubNub event reports replays being turned off mid-room; live, the change is seen only on a token-renewal `join_channel` | `realtime` | S2 | Open — needs a live observation; do not guess the event |
+| G-28 | Every room update wiped the clip buffer; clips ignored the 5–55 s rule | `audioEngine.ts`, `clip-processor.js` | S2 | Closed in 33.5 |
+| G-29 | Live clips never turn on: rooms send a numeric `clips_permission` with an unknown meaning | `roomCtl.ts` | S2 | Open — Q-33.5; values are logged as `room_clip_flags` |
 
 ### Phase 12 decisions (closed — not blockers)
 

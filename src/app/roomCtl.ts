@@ -9,6 +9,7 @@ import { roomSync } from '../api/roomSync.ts';
 import { pendingSpeakerInvite } from '../api/speakerInvite.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { agoraVoice } from '../audio/agoraVoice.ts';
+import { clipEvidenceKeys } from '../audio/clipRules.ts';
 import { AGORA_LEAVE_QUIT_CAP_MS, raceWithTimeout } from '../audio/agoraLifecycle.ts';
 import type { CHChannelDetail, CHChatMessage } from '../api/types.ts';
 import { t } from '../i18n/index.ts';
@@ -608,15 +609,21 @@ export async function setRoomVisibility(this: ClubboxApp, visibility: string): P
     if (visibility !== 'open' && visibility !== 'social') return;
     const endpoint = visibilityChangeEndpoint(visibility);
     if (!endpoint || !this.allowAction(endpoint)) return;
+    const generation = this.roomSession.generation;
     try {
       if (visibility === 'open') await clubhouseClient.makeChannelPublic(this.channelApiId(this.currentChannel));
       else await clubhouseClient.makeChannelSocial(this.channelApiId(this.currentChannel));
+      if (!inRoomSession(this, generation) || !this.currentChannel) return;
       this.currentChannel = {
         ...this.currentChannel,
         is_private: false,
         is_social_mode: visibility === 'social',
       };
+      if (visibility === 'social') madeSocial.add(this);
+      else madeSocial.delete(this);
+      this.syncClipArm();
       this.renderStage();
+      this.renderCockpit();
       this.showToast(t('roomVisibilityChanged'), '👁');
     } catch (err) {
       this.reportApiError(err);
@@ -716,9 +723,12 @@ export function toggleRecording(this: ClubboxApp) {
     audioEngine.toggleRecording();
   }
 
+/** Room updates can still carry the old public audience after we made the room social. */
+const madeSocial = new WeakSet<ClubboxApp>();
+
 export function clipsAllowed(this: ClubboxApp) : boolean {
     const channel = this.currentChannel;
-    if (!channel) return false;
+    if (!channel || !this.roomSession.inRoom || madeSocial.has(this)) return false;
     return localClipAllowed({
       allowLocalRecording: clubhouseClient.getConfig().allowLocalRecording === true,
       replayEnabled: channel.is_replay_enabled === true,
@@ -740,19 +750,49 @@ export async function saveClip(this: ClubboxApp) : Promise<void> {
       this.showToast(t('clipUnavailable'), '✂');
       return;
     }
-    const blob = await audioEngine.saveClip();
-    if (!blob) {
-      this.showToast(t('clipEmpty'), '✂');
-      return;
+    if (clipSaves.has(this)) return;
+    clipSaves.add(this);
+    const generation = this.roomSession.generation;
+    const result = await audioEngine.saveClip().finally(() => clipSaves.delete(this));
+    if (!inRoomSession(this, generation) || !this.clipsAllowed()) return;
+    switch (result.kind) {
+      case 'too_short':
+        this.showToast(t('clipTooShort'), '✂');
+        return;
+      case 'empty':
+        this.showToast(t('clipEmpty'), '✂');
+        return;
+      case 'ok': {
+        const url = URL.createObjectURL(result.blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = recordingFilename(channel.topic, 'clip');
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        this.showToast(t('clipSaved', { seconds: Math.floor(result.seconds) }), '✂');
+        return;
+      }
+      default: {
+        const unreachable: never = result;
+        return unreachable;
+      }
     }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = recordingFilename(channel.topic, 'clip');
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-    this.showToast(t('clipSaved'), '✂');
   }
+
+const clipSaves = new WeakSet<ClubboxApp>();
+
+function logClipEvidence(channel: CHChannelDetail): void {
+  const config = clubhouseClient.getConfig();
+  if (config.useSandbox || config.requestLogging === false) return;
+  void electronAPI()?.appendApiLog?.({
+    endpoint: 'room_clip_flags',
+    status: 200,
+    ok: true,
+    bodyKeys: clipEvidenceKeys(channel),
+    kind: 'room-flags',
+    appVersion: config.appVersion,
+  })?.catch(() => undefined);
+}
 
 export function allowAction(this: ClubboxApp, endpoint: string) : boolean {
     if (!clubhouseClient.supports(endpoint)) {
@@ -861,7 +901,9 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
     if (this.roomSession.generation !== generation || !this.currentChannel) return;
     // Enter the stage UI immediately — do not wait for Agora (DNS hangs left the
     // Clubhouse session joined while the desktop still showed the hallway card).
+    madeSocial.delete(this);
     this.syncClipArm();
+    logClipEvidence(this.currentChannel);
     this.audioConnected = clubhouseClient.getConfig().useSandbox ? null : false;
     this.startRoomPresence(this.channelApiId(this.currentChannel));
     this.chatMessages = [];
