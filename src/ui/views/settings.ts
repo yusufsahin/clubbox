@@ -87,10 +87,18 @@ export function settingsView(
   aiNoiseSuppression = false,
 ): SafeHtml {
   return html`
-    <div style="max-width:780px; margin:0 auto;" data-page="settings" data-nav-contains="api-config">
+    <div class="settings-v3" data-page="settings" data-nav-contains="api-config">
+      <nav class="settings-v3-nav" aria-label="${t('v3SettingsNav')}">
+        <a href="#settings-general">${t('settingsGeneral')}</a>
+        <a href="#settings-audio">${t('settingsAudio')}</a>
+        <a href="#settings-sounds">${t('settingsSounds')}</a>
+        <a href="#settings-account">${t('settingsAccount')}</a>
+        <a href="#settings-advanced">${t('settingsAdvanced')}</a>
+      </nav>
+      <div class="settings-v3-content">
       <p style="color:var(--text-muted); font-size:13px; margin-bottom:28px;">${t('settingsHelp')}</p>
 
-      <section data-settings-section="general">
+      <section id="settings-general" data-settings-section="general">
         <h3 class="settings-section-title">${t('settingsGeneral')}</h3>
         ${appPrefs ? html`
         <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); padding:24px; margin-bottom:20px;">
@@ -128,7 +136,7 @@ export function settingsView(
         `}
       </section>
 
-      <section data-settings-section="audio">
+      <section id="settings-audio" data-settings-section="audio">
         <h3 class="settings-section-title">${t('settingsAudio')}</h3>
       <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); padding:24px; margin-bottom:20px;">
         <h3 style="font-size:16px; font-weight:700; margin-bottom:16px;">${t('audioDevices')}</h3>
@@ -149,6 +157,14 @@ export function settingsView(
           <input type="checkbox" id="cfg-ai-noise" data-action="toggle-ai-noise" ${aiNoiseSuppression ? 'checked' : ''} />
           <span><strong>${t('aiNoiseSuppression')}</strong><br />${t('aiNoiseSuppressionHelp')}</span>
         </label>
+        <div class="voice-calibration-entry">
+          <div><strong>${t('calibrationTitle')}</strong><p class="list-note">${t('calibrationEntryHelp')}</p></div>
+          <button type="button" class="btn btn-secondary" data-action="open-voice-calibration">${t('calibrationOpen')}</button>
+        </div>
+        <div class="voice-calibration-entry">
+          <div><strong>${t('studioToolsTitle')}</strong><p class="list-note">${t('studioToolsHelp')}</p></div>
+          <button type="button" class="btn btn-secondary" data-action="open-studio-tools">${t('studioToolsOpen')}</button>
+        </div>
         <p class="list-note" style="margin-top:12px;">${t('recordingNeedsConsent')}</p>
         <div class="virtual-cable-guide" data-virtual-cable-guide style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-subtle);">
           <h4 style="font-size:14px; font-weight:700; margin-bottom:6px;">${t('virtualCableGuideTitle')}</h4>
@@ -175,7 +191,7 @@ export function settingsView(
       </div>
       </section>
 
-      <section data-settings-section="sounds">
+      <section id="settings-sounds" data-settings-section="sounds">
         <h3 class="settings-section-title">${t('settingsSounds')}</h3>
         <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); padding:24px; margin-bottom:20px;" data-settings-sounds>
           <p class="list-note">${t('soundboardHelp')}</p>
@@ -198,7 +214,7 @@ export function settingsView(
         </div>
       </section>
 
-      <section data-settings-section="account">
+      <section id="settings-account" data-settings-section="account">
         <h3 class="settings-section-title">${t('settingsAccount')}</h3>
         <div class="settings-signin-banner">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:16px;">
@@ -220,7 +236,7 @@ export function settingsView(
         ${accountSection(account)}
       </section>
 
-      <details class="settings-advanced" data-settings-section="advanced">
+      <details class="settings-advanced" id="settings-advanced" data-settings-section="advanced">
         <summary class="settings-section-title">${t('settingsAdvanced')}</summary>
       <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); padding:24px; margin-bottom:20px;">
         <h3 style="font-size:16px; font-weight:700; margin-bottom:16px;">${t('runtimeMode')}</h3>
@@ -328,6 +344,7 @@ export function settingsView(
       </details>
 
       <p style="font-size:12px; color:var(--text-dim); text-align:center; margin-top:8px;">${t('unofficial')}</p>
+      </div>
     </div>
   `;
 }

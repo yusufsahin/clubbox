@@ -5,6 +5,11 @@ export function icon(name: IconName, size = 18): SafeHtml {
   const s = String(size);
   const open = `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`;
   const paths: Record<IconName, string> = {
+    home: '<path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+    users: '<circle cx="9" cy="8" r="3"/><path d="M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 5a3 3 0 0 1 0 6m2 3a4 4 0 0 1 4 4v2"/>',
     mic: '<path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 19v3"/>',
     micOff: '<path d="M2 2l20 20"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M15 9.34V6a3 3 0 0 0-5.94-.6"/><path d="M18.89 13.23A7 7 0 0 1 5 11"/><path d="M12 19v3"/>',
     hand: '<path d="M8 13V6a1 1 0 0 1 2 0v4"/><path d="M12 11V3a1 1 0 0 1 2 0v8"/><path d="M16 11V5a1 1 0 0 1 2 0v9a5 5 0 0 1-5 5H9.5a4.5 4.5 0 0 1-3.2-7.7L9 8"/>',
@@ -26,6 +31,11 @@ export function icon(name: IconName, size = 18): SafeHtml {
 }
 
 export type IconName =
+  | 'home'
+  | 'search'
+  | 'bell'
+  | 'settings'
+  | 'users'
   | 'mic'
   | 'micOff'
   | 'hand'

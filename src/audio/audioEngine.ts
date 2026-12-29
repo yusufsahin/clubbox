@@ -21,10 +21,18 @@ import {
   type VoiceEffectState,
 } from './voiceEffects';
 import { encodeStereoWav } from './wav';
+import { nextListeningGain } from './adaptiveListening';
+import { createStudioChain, readStudioDsp, sanitizeStudioDsp, spatialPan, type StudioChain, type StudioDspSettings } from './studioDsp';
+import { RecordingQueue, MAX_MEMORY_RECORD } from './recordingQueue';
+import { advanceDuckHold, createProNode, proEnabled, readPro, sanitizePro, type ProSettings, type DuckHold } from './studioPro';
+import { StemCapture, MAX_STEMS } from './stemCapture';
+import { electronAPI } from '../app/electronApi';
 
 type RemoteAudioNodes = {
   source: MediaStreamAudioSourceNode;
   gain: GainNode;
+  focusGain: GainNode;
+  listeningMeter?: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer>; gain: number };
   panner: StereoPannerNode | null;
 };
 
@@ -67,13 +75,26 @@ export class AudioEngine {
   public lastExternalCapture: 'device' | 'system' | null = null;
   private broadcastEffect: EffectChain | null = null;
   private monitorEffect: EffectChain | null = null;
+  private studioChain: StudioChain | null = null;
+  private studioSettings = readStudioDsp();
+  private proSettings = readPro();
+  private proNode: AudioWorkletNode | null = null;
+  private proWireGeneration = 0;
+  private proStatus: 'off'|'loading'|'active'|'unavailable' = 'off';
+  private duckHold: DuckHold = { speaking:false, until:0 };
+  private stemCapture: StemCapture | null = null;
   private clipNode: AudioWorkletNode | null = null;
   private clipReady: Promise<boolean> | null = null;
   private clipArmed = false;
   private mediaRecorder: MediaRecorder | null = null;
-  private recordedChunks: Blob[] = [];
+  private recordingPhase: 'idle' | 'starting' | 'recording' | 'stopping' = 'idle';
+  private recordingGeneration = 0;
+  private recordingDone: Promise<void> = Promise.resolve();
   private remoteNodes = new Map<string, RemoteAudioNodes>();
   private roomHeard = true;
+  private focusedRemoteUid: string | null = null;
+  private adaptiveListening = false;
+  private listeningTimer: ReturnType<typeof setInterval> | null = null;
   private voiceNote: AudioBufferSourceNode | null = null;
   private voiceEffects: VoiceEffectState = defaultVoiceEffectState();
   private spatialAudioEnabled = false;
@@ -95,7 +116,7 @@ export class AudioEngine {
   public lastMicConstraints: MediaTrackConstraints | null = null;
 
   private onVolumeChangeCallbacks: ((level: number) => void)[] = [];
-  private onRecordingStateCallbacks: ((isRecording: boolean, blobUrl?: string) => void)[] = [];
+  private onRecordingStateCallbacks: ((isRecording: boolean, blobUrl?: string, result?: { savedName?: string; error?: boolean }) => void)[] = [];
   private animationFrameId: number | null = null;
   private micStartPromise: Promise<boolean> | null = null;
   private activeVoices = new Set<AudioScheduledSourceNode>();
@@ -362,6 +383,7 @@ export class AudioEngine {
   public async setMusicMode(enabled: boolean): Promise<boolean> {
     if (this.isMusicMode === enabled) return this.isMusicMode;
     this.isMusicMode = enabled;
+    this.wireStudioMonitor();
     // Agora owns the live mic — republish applies the new encoder/AEC. A second
     // getUserMedia here steals the device and leaves speech processing on the wire.
     if (!this.micOwnedExternally && (this.isMicrophoneLive() || this.micStartPromise)) {
@@ -478,6 +500,7 @@ export class AudioEngine {
 
   public addRemoteTrack(uid: string | number, track: MediaStreamTrack): void {
     const key = String(uid);
+    this.stopProStems(true);
     this.removeRemoteTrack(key);
 
     const ctx = this.initContextIfNeeded();
@@ -485,28 +508,41 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = this.heardGain(key);
     source.connect(gain);
-    // Recording stays unpanned; local speakers may get spatial pan (RL-11).
+    // Preserve the existing volume/recording semantics; focus is monitor-only.
     gain.connect(this.recordMix!);
+    const focusGain = ctx.createGain();
+    gain.connect(focusGain);
     let panner: StereoPannerNode | null = null;
     if (this.spatialAudioEnabled && typeof ctx.createStereoPanner === 'function') {
       panner = ctx.createStereoPanner();
-      panner.pan.value = panForUid(key);
-      gain.connect(panner);
+      panner.pan.value = spatialPan(panForUid(key), this.studioSettings.spatialWidth);
+      focusGain.connect(panner);
       panner.connect(this.masterGain!);
     } else {
-      gain.connect(this.masterGain!);
+      focusGain.connect(this.masterGain!);
     }
-    this.remoteNodes.set(key, { source, gain, panner });
+    this.remoteNodes.set(key, { source, gain, focusGain, panner });
+    focusGain.gain.value = this.focusMultiplier(key);
+    if (this.adaptiveListening) {
+      this.attachListeningMeter(this.remoteNodes.get(key)!);
+      this.syncListeningTimer();
+    }
+    if (key === this.focusedRemoteUid) this.refreshFocusGains();
   }
 
   public removeRemoteTrack(uid: string | number): void {
     const key = String(uid);
     const nodes = this.remoteNodes.get(key);
     if (!nodes) return;
+    this.stopProStems(true);
+    this.detachListeningMeter(nodes);
     this.safeDisconnect(nodes.source);
     this.safeDisconnect(nodes.gain);
+    this.safeDisconnect(nodes.focusGain);
     this.safeDisconnect(nodes.panner);
     this.remoteNodes.delete(key);
+    this.syncListeningTimer();
+    if (key === this.focusedRemoteUid) this.refreshFocusGains();
   }
 
   public clearRemoteTracks(): void {
@@ -589,6 +625,98 @@ export class AudioEngine {
     const nodes = this.remoteNodes.get(key);
     if (!nodes || !this.ctx) return;
     nodes.gain.gain.setTargetAtTime(this.heardGain(key), this.ctx.currentTime, 0.02);
+    if (key === this.focusedRemoteUid) this.refreshFocusGains();
+  }
+
+  /** Session-scoped listening preference. Does not change other users or recording. */
+  public setFocusedRemote(uid: string | number | null): void {
+    const next = uid === null ? null : String(uid);
+    if (this.focusedRemoteUid === next) return;
+    this.focusedRemoteUid = next;
+    this.refreshFocusGains();
+  }
+
+  public getFocusedRemote(): string | null {
+    return this.focusedRemoteUid;
+  }
+
+  private focusMultiplier(key: string): number {
+    const target = this.focusedRemoteUid;
+    // Fail open while the selected track is unavailable or manually turned down to zero.
+    if (target === null || !this.remoteNodes.has(target) || this.getRemoteVolume(target) === 0) return 1;
+    return key === target ? 1 : 0.125; // approx. -18 dB; never boosts or overrides mute.
+  }
+
+  private refreshFocusGains(): void {
+    if (!this.ctx) return;
+    for (const [key, nodes] of this.remoteNodes) {
+      nodes.focusGain.gain.setTargetAtTime(this.focusMultiplier(key) * (nodes.listeningMeter?.gain ?? 1), this.ctx.currentTime, 0.04);
+    }
+  }
+
+  /** Opt-in per room. Only the monitor branch changes; recording remains untouched. */
+  public setAdaptiveListening(enabled: boolean): void {
+    if (this.adaptiveListening === enabled) return;
+    this.adaptiveListening = enabled;
+    for (const nodes of this.remoteNodes.values()) {
+      if (enabled) this.attachListeningMeter(nodes);
+      else this.detachListeningMeter(nodes);
+    }
+    this.syncListeningTimer();
+    this.refreshFocusGains();
+  }
+
+  public getAdaptiveListening(): boolean {
+    return this.adaptiveListening;
+  }
+
+  private attachListeningMeter(nodes: RemoteAudioNodes): void {
+    if (!this.ctx || nodes.listeningMeter) return;
+    // Analysis tap reads the original remote signal, never the mic or recording bus.
+    let analyser: AnalyserNode | null = null;
+    try {
+      analyser = this.ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      const samples = new Float32Array(analyser.fftSize);
+      nodes.source.connect(analyser);
+      nodes.listeningMeter = { analyser, samples, gain: 1 };
+    } catch {
+      this.safeDisconnect(analyser);
+    }
+  }
+
+  private detachListeningMeter(nodes: RemoteAudioNodes): void {
+    const meter = nodes.listeningMeter;
+    if (!meter) return;
+    try { nodes.source.disconnect(meter.analyser); } catch { /* already disconnected */ }
+    this.safeDisconnect(meter.analyser);
+    delete nodes.listeningMeter;
+  }
+
+  private syncListeningTimer(): void {
+    const active = this.adaptiveListening && [...this.remoteNodes.values()].some((node) => node.listeningMeter);
+    if (active && this.listeningTimer === null) {
+      this.listeningTimer = setInterval(() => this.updateListeningLevels(), 125);
+    } else if (!active && this.listeningTimer !== null) {
+      clearInterval(this.listeningTimer);
+      this.listeningTimer = null;
+    }
+  }
+
+  private updateListeningLevels(): void {
+    if (!this.adaptiveListening || this.ctx?.state !== 'running') return;
+    for (const nodes of this.remoteNodes.values()) {
+      const meter = nodes.listeningMeter;
+      if (!meter) continue;
+      try {
+        meter.analyser.getFloatTimeDomainData(meter.samples);
+        meter.gain = nextListeningGain(meter.samples, meter.gain);
+      } catch {
+        // Measurement errors must not affect the underlying audio graph.
+        meter.gain = 1;
+      }
+    }
+    this.refreshFocusGains();
   }
 
   public setRoomHeard(heard: boolean): void {
@@ -660,8 +788,11 @@ export class AudioEngine {
   }
 
   private disposeMicEffects(): void {
+    this.disposeProMonitor();
     this.broadcastEffect?.dispose();
     this.monitorEffect?.dispose();
+    this.studioChain?.dispose();
+    this.studioChain = null;
     this.broadcastEffect = null;
     this.monitorEffect = null;
   }
@@ -686,11 +817,76 @@ export class AudioEngine {
     this.broadcastEffect.output.connect(this.voiceDest);
 
     this.micGain.connect(this.monitorEffect.input);
-    this.monitorEffect.output.connect(this.monitorGain);
-    if (this.monitorEnabled && this.masterGain) {
-      this.monitorGain.connect(this.masterGain);
-    }
+    this.wireStudioMonitor();
+    if (this.monitorEnabled && this.masterGain) this.monitorGain.connect(this.masterGain);
   }
+
+  private disposeProMonitor(): void {
+    this.proWireGeneration++;
+    this.proNode?.disconnect(); this.proNode = null; this.proStatus = 'off';
+  }
+
+  private wireStudioMonitor(): void {
+    this.disposeProMonitor();
+    if (!this.ctx || !this.monitorEffect || !this.monitorGain) return;
+    // These additions never modify the publish or recording branches.
+    this.safeDisconnect(this.monitorEffect.output);
+    this.studioChain?.dispose(); this.studioChain = null;
+    const ctx = this.ctx, monitor = this.monitorGain;
+    let tail = this.monitorEffect.output;
+    if (this.studioSettings.enabled && !this.isMusicMode) {
+      this.studioChain = createStudioChain(ctx, this.studioSettings);
+      tail.connect(this.studioChain.input); tail = this.studioChain.output;
+    }
+    tail.connect(monitor);
+    if (!proEnabled(this.proSettings) || this.isMusicMode) return;
+    const generation = this.proWireGeneration, source = tail;
+    this.proStatus = 'loading';
+    void createProNode(ctx,this.proSettings).then(node=>{
+      if(generation!==this.proWireGeneration){node.disconnect();return;}
+      // Keep dry path until a valid worklet is ready; restore on processor failure.
+      try {
+        source.connect(node); node.connect(monitor); source.disconnect(monitor);
+        this.proNode=node; this.proStatus='active';
+        node.onprocessorerror=()=>{
+          if(this.proNode!==node)return;
+          try{source.disconnect(node);}catch{/* disconnected */}
+          node.disconnect();this.proNode=null;source.connect(monitor);this.proStatus='unavailable';
+        };
+      }catch{
+        try{source.disconnect(node);}catch{/* disconnected */}
+        node.disconnect();this.proStatus='unavailable';
+      }
+    }).catch(()=>{if(generation===this.proWireGeneration)this.proStatus='unavailable';});
+  }
+
+  public getProSettings(): ProSettings { return {...this.proSettings}; }
+  public getProStatus(): string { return this.proStatus; }
+  public setProSettings(settings:ProSettings):void {
+    this.proSettings=sanitizePro(settings);this.duckHold={speaking:false,until:0};
+    if(this.micGain)this.wireStudioMonitor();
+  }
+
+  /** Audio graph inspection only; do not expose device IDs or enable capture. */
+  public getProRouting() {
+    return {mic:this.getDoctorState().mic, monitor:this.monitorEnabled, external:this.isExternalActive(), externalMonitor:this.externalMonitor,
+      externalMuted:this.externalMuted, externalVolume:this.externalVolume, duck:this.externalDuckEnabled, duckDb:this.externalDuckDb,
+      remoteCount:this.remoteNodes.size, roomHeard:this.roomHeard, recording:this.recordingPhase, stems:!!this.stemCapture};
+  }
+
+  public getProStemKeys():string[] { return [...this.remoteNodes.keys()].sort(); }
+  public startProStems(speakers: {key:string;label:string}[], allowed:()=>boolean): StemCapture|null {
+    if(!this.ctx || this.ctx.state!=='running' || this.recordingPhase!=='idle' || this.stemCapture || !allowed() || speakers.length<1 || speakers.length>MAX_STEMS)return null;
+    const keys=speakers.map(s=>s.key).sort();
+    if(new Set(keys).size!==keys.length || JSON.stringify(keys)!==JSON.stringify(this.getProStemKeys()))return null;
+    const graph=speakers.map(s=>({key:s.key,label:s.label,node:this.remoteNodes.get(s.key)!.gain}));
+    const valid=()=>allowed() && graph.every(s=>this.remoteNodes.get(s.key)?.gain===s.node) && JSON.stringify(keys)===JSON.stringify(this.getProStemKeys());
+    const capture=new StemCapture(valid);this.stemCapture=capture;
+    void capture.done.then(()=>{if(this.stemCapture===capture)this.stemCapture=null;});
+    return capture.start(this.ctx,graph)?capture:null;
+  }
+  public hasProStems():boolean { return !!this.stemCapture; }
+  public stopProStems(revoked=false):void { this.stemCapture?.stop(revoked?'revoked':'complete'); }
 
   public pickVoiceEffect(effect: VoiceEffectId): void {
     this.voiceEffects = pickEffect(this.voiceEffects, effect);
@@ -723,6 +919,28 @@ export class AudioEngine {
 
   public getBroadcastEffect(): VoiceEffectId {
     return this.voiceEffects.applied;
+  }
+
+  public getStudioSettings(): StudioDspSettings { return { ...this.studioSettings }; }
+
+  public setStudioSettings(settings: StudioDspSettings): void {
+    const previous = this.studioSettings;
+    this.studioSettings = sanitizeStudioDsp(settings);
+    if (this.micGain && Object.keys(previous).some(key => key !== 'spatialWidth'
+      && previous[key as keyof StudioDspSettings] !== this.studioSettings[key as keyof StudioDspSettings])) {
+      this.wireStudioMonitor();
+    }
+    for (const [uid, nodes] of this.remoteNodes) {
+      if (nodes.panner && this.ctx) nodes.panner.pan.setTargetAtTime(spatialPan(panForUid(uid), this.studioSettings.spatialWidth), this.ctx.currentTime, .03);
+    }
+  }
+
+  public getDoctorState(): { mic: 'live' | 'missing' | 'muted'; context: 'running' | 'suspended' | 'closed' | 'unknown' } {
+    // Reading status must not call getMicrophoneMediaTrack(), which enables a disabled track.
+    const track = this.micStream?.getAudioTracks().find(t => t.readyState === 'live');
+    const state = this.ctx?.state;
+    return { mic: !track ? 'missing' : track.muted || !track.enabled ? 'muted' : 'live',
+      context: state === 'running' || state === 'suspended' || state === 'closed' ? state : 'unknown' };
   }
 
   public setSpatialAudioEnabled(enabled: boolean): void {
@@ -846,7 +1064,9 @@ export class AudioEngine {
 
   private tickExternalDuck(micLevel: number): void {
     if (!this.externalStream && !this.externalSource) return;
-    const speaking = this.externalDuckEnabled && !this.isMuted && micLevel >= VOICE_DUCK_THRESHOLD;
+    const now = performance.now();
+    this.duckHold = advanceDuckHold(this.duckHold,now,micLevel,this.isMuted || !this.externalDuckEnabled,this.proSettings);
+    const speaking = this.externalDuckEnabled && !this.isMuted && (this.proSettings.duckPro ? this.duckHold.speaking : micLevel >= VOICE_DUCK_THRESHOLD);
     this.externalDuckState = stepDuckEnvelope(
       this.externalDuckState,
       performance.now(),
@@ -1573,58 +1793,113 @@ export class AudioEngine {
 
   // --- Stage Recording ---
 
-  public startRecording(): boolean {
-    if (!this.recorderDest) this.initContextIfNeeded();
-    if (!this.recorderDest) return false;
+  public getRecordingPhase(): 'idle' | 'starting' | 'recording' | 'stopping' { return this.recordingPhase; }
 
+  public async startRecording(canRecord: () => boolean = () => false, suggestedName = 'clubbox-recording.webm'): Promise<boolean> {
+    if (this.recordingPhase !== 'idle' || this.stemCapture || !canRecord()) return false;
+    const generation = ++this.recordingGeneration;
+    this.recordingPhase = 'starting';
+    const api = typeof window === 'undefined' ? null : electronAPI();
+    let native = false;
+    let nativeId: string | undefined;
+    const chunks: Blob[] = [];
+    let bytes = 0;
+    let failed = false;
+    let resolveDone: () => void = () => undefined;
     try {
-      this.recordedChunks = [];
-      const stream = this.recorderDest.stream;
-      this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
-
-      this.mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) {
-          this.recordedChunks.push(e.data);
+      if (!this.recorderDest) this.initContextIfNeeded();
+      if (!this.recorderDest) throw new Error('recording unavailable');
+      if (api?.isElectron) {
+        if (!api.recordingOpen || !api.recordingAppend || !api.recordingFinish) throw new Error('recording bridge unavailable');
+        const opened = await api.recordingOpen(suggestedName);
+        if (!opened.ok || !opened.id) {
+          if (opened.cancelled) return false;
+          throw new Error('recording open failed');
+        }
+        native = true; nativeId = opened.id;
+      }
+      if (generation !== this.recordingGeneration || !canRecord()) {
+        if (nativeId) await api?.recordingFinish?.(nativeId, false);
+        return false;
+      }
+      const recorder = new MediaRecorder(this.recorderDest.stream, { mimeType: 'audio/webm;codecs=opus' });
+      this.mediaRecorder = recorder;
+      const queue = new RecordingQueue(async blob => {
+        if (native && nativeId) {
+          const result = await api!.recordingAppend!(nativeId, await blob.arrayBuffer());
+          if (!result.ok) throw new Error('recording write failed');
+        } else {
+          if (bytes + blob.size > MAX_MEMORY_RECORD) throw new Error('recording memory limit');
+          bytes += blob.size; chunks.push(blob);
+        }
+      });
+      this.recordingDone = new Promise<void>(resolve => { resolveDone = resolve; });
+      let finalized = false;
+      const finish = async () => {
+        if (finalized) return;
+        finalized = true;
+        this.recordingPhase = 'stopping';
+        let blobUrl: string | undefined;
+        let savedName: string | undefined;
+        try {
+          const clean = await queue.finish() && !failed;
+          if (native && nativeId) {
+            const result = await api!.recordingFinish!(nativeId, clean);
+            if (clean && result.ok) savedName = result.savedName;
+            else failed = true;
+          } else if (clean && chunks.length) blobUrl = URL.createObjectURL(new Blob(chunks, { type: 'audio/webm' }));
+          else failed = true;
+        } catch { failed = true; }
+        finally {
+          chunks.length = 0; this.mediaRecorder = null;
+          this.recordingPhase = 'idle'; this.isRecording = false; resolveDone();
+          this.notifyRecordingState(false, blobUrl, { savedName, error: failed });
+          if (blobUrl) window.setTimeout(() => URL.revokeObjectURL(blobUrl!), 60_000);
         }
       };
-
-      this.mediaRecorder.onstop = () => {
-        const blob = new Blob(this.recordedChunks, { type: 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        this.isRecording = false;
-        this.onRecordingStateCallbacks.forEach((cb) => cb(false, url));
+      recorder.ondataavailable = e => {
+        // Drop uncertain boundary data rather than record beyond a revoked permission.
+        if (!canRecord()) { failed = true; this.stopRecording(); return; }
+        if (!queue.enqueue(e.data) || queue.hasFailed()) { failed = true; this.stopRecording(); }
       };
-
-      this.mediaRecorder.start(250);
-      this.isRecording = true;
-      this.onRecordingStateCallbacks.forEach((cb) => cb(true));
+      recorder.onerror = () => { failed = true; this.stopRecording(); };
+      recorder.onstop = () => { void finish(); };
+      recorder.start(1000);
+      this.recordingPhase = 'recording'; this.isRecording = true;
+      this.notifyRecordingState(true);
       return true;
-    } catch (err) {
-      console.error('MediaRecorder start failed:', err);
+    } catch {
+      if (nativeId) await api?.recordingFinish?.(nativeId, false).catch(() => undefined);
+      this.mediaRecorder = null; this.isRecording = false;
+      this.recordingPhase = 'idle';
+      resolveDone();
+      this.notifyRecordingState(false, undefined, { error: true });
       return false;
+    } finally {
+      if (this.recordingPhase === 'starting') this.recordingPhase = 'idle';
     }
   }
 
   public stopRecording(): void {
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
-      this.mediaRecorder.stop();
+    if (this.recordingPhase === 'starting') { ++this.recordingGeneration; return; }
+    const recorder = this.mediaRecorder;
+    if (recorder && recorder.state !== 'inactive' && this.recordingPhase !== 'stopping') {
+      this.recordingPhase = 'stopping';
+      try { recorder.stop(); } catch { /* An inactive recorder should already have queued its stop event. */ }
     }
   }
 
-  public toggleRecording(): boolean {
-    if (this.isRecording) {
-      this.stopRecording();
-      return false;
-    } else {
-      return this.startRecording();
+  public async waitForRecording(): Promise<void> { await this.recordingDone; }
+
+  private notifyRecordingState(active: boolean, url?: string, result?: { savedName?: string; error?: boolean }): void {
+    for (const cb of this.onRecordingStateCallbacks) {
+      try { cb(active, url, result); } catch { /* UI listeners must not affect recording finalization. */ }
     }
   }
 
-  public onRecordingState(cb: (isRecording: boolean, blobUrl?: string) => void): () => void {
+  public onRecordingState(cb: (isRecording: boolean, blobUrl?: string, result?: { savedName?: string; error?: boolean }) => void): () => void {
     this.onRecordingStateCallbacks.push(cb);
-    return () => {
-      this.onRecordingStateCallbacks = this.onRecordingStateCallbacks.filter((c) => c !== cb);
-    };
+    return () => { this.onRecordingStateCallbacks = this.onRecordingStateCallbacks.filter(c => c !== cb); };
   }
 
   public getIsRecording(): boolean {

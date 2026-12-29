@@ -1,3 +1,4 @@
+import { icon } from './icons';
 import { t } from '../i18n';
 import type { CHUser } from '../api/types';
 import { avatarHtml } from './avatar';
@@ -6,10 +7,10 @@ import { sidebarHighlightTab } from './navMap';
 
 /** Ordered sidebar places (NAV-1). Tab ids stay as existing currentTab values. */
 export const SIDEBAR_PLACES = [
-  { tab: 'explore', icon: '🏠', labelKey: 'hallway' as const },
-  { tab: 'discover', icon: '🔍', labelKey: 'discover' as const },
-  { tab: 'messages', icon: '💬', labelKey: 'messages' as const },
-  { tab: 'activity', icon: '🔔', labelKey: 'activity' as const },
+  { tab: 'explore', icon: 'home', labelKey: 'hallway' as const },
+  { tab: 'discover', icon: 'search', labelKey: 'discover' as const },
+  { tab: 'messages', icon: 'chat', labelKey: 'messages' as const },
+  { tab: 'activity', icon: 'bell', labelKey: 'activity' as const },
 ] as const;
 
 export type SidebarChromeState = {
@@ -39,17 +40,20 @@ export function renderSidebarChrome(state: SidebarChromeState): SafeHtml {
           ? html`<span class="nav-dot" data-badge="activity"></span>`
           : '';
         return html`
-          <div
+          <button
+            type="button"
+            aria-label="${t(place.labelKey)}"
+            aria-current="${active ? 'page' : 'false'}"
             class="nav-item ${active ? 'active' : ''}"
             data-action="nav"
             data-tab="${place.tab}"
             data-nav-place="${place.labelKey}"
           >
-            <span class="icon">${place.icon}</span>
+            <span class="icon">${icon(place.icon, 19)}</span>
             <span class="nav-place-label">${t(place.labelKey)}</span>
             ${messagesBadge}
             ${activityDot}
-          </div>
+          </button>
         `;
       })}
     </nav>
@@ -63,7 +67,7 @@ export function renderSidebarChrome(state: SidebarChromeState): SafeHtml {
           data-action="open-settings"
           title="${t('settings')}"
           aria-label="${t('settings')}"
-        >⚙</button>
+        >${icon('settings', 18)}</button>
       </div>
     </div>
   `;

@@ -33,7 +33,7 @@ export function setupHotkeys(this: ClubboxApp) {
       void this.assignShortcut(this.recordingShortcut, accelerator);
     }, true);
     window.addEventListener('keydown', (e) => {
-      if (this.recordingShortcut) return;
+      if (this.recordingShortcut || document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       if (target?.id === 'chat-input' && e.key === 'Enter') {
         e.preventDefault();
@@ -94,9 +94,9 @@ export function setupHotkeys(this: ClubboxApp) {
           return;
         }
         this.toggleMute();
-      } else if (e.key === 'h' || e.key === 'H') {
+      } else if ((e.key === 'h' || e.key === 'H') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        this.toggleHandRaise();
+        if (!e.repeat) void this.toggleHandRaise();
       } else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         audioEngine.stopAllSounds();
@@ -157,7 +157,7 @@ export function handleGlobalShortcut(this: ClubboxApp, action: string) : void {
       return;
     }
     if (action === 'declineInvite') {
-      this.closeSpeakerInvite();
+      void this.declineSpeakerInvite();
       return;
     }
     const pad = /^pad([1-9])$/.exec(action);
@@ -184,7 +184,7 @@ export function updateVuMeter(this: ClubboxApp, vol: number) {
     }
   }
 
-export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolean, blobUrl?: string) {
+export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolean, blobUrl?: string, result?: { savedName?: string; error?: boolean }) {
     if (isRecording) {
       this.recordingChapters = [];
       this.recordDurationSec = 0;
@@ -211,13 +211,16 @@ export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolea
       this.syncRecBanner();
       this.renderCockpit();
 
-      if (blobUrl) {
-        this.showToast(t('recordingReady'), '💾');
-        const recName = recordingFilename(this.currentChannel?.topic);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = recName;
-        a.click();
+      if (result?.error) this.showToast(t('studioRecordingError'), '');
+      if (blobUrl || result?.savedName) {
+        this.showToast(t(result?.savedName ? 'studioSavedRecording' : 'recordingReady'), '💾');
+        const recName = result?.savedName || recordingFilename(this.currentChannel?.topic);
+        if (blobUrl) {
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = recName;
+          a.click();
+        }
         const chapterBody = buildChapterFileContent(this.recordingChapters as RecordingChapter[]);
         const chapterBlob = new Blob([chapterBody], { type: 'text/plain;charset=utf-8' });
         const chapterUrl = URL.createObjectURL(chapterBlob);

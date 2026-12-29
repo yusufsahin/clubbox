@@ -292,6 +292,7 @@ export async function saveSettings(this: ClubboxApp) : Promise<void> {
       language,
     });
     audioEngine.setSimulateMeterOnFailure(isSandbox);
+    if (!allowLocalRecording) audioEngine.stopRecording();
     this.syncClipArm();
     setLanguage(language);
     if (agoraAppId) agoraVoice.appId = agoraAppId;

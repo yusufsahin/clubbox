@@ -47,7 +47,12 @@ test.describe('room bar layout', () => {
           const metrics = await page.locator('[data-cockpit="room"]').evaluate((el) => {
             const title = el.querySelector('[data-room-title]') as HTMLElement | null;
             const labels = [...el.querySelectorAll('.room-bar-label')] as HTMLElement[];
+            const main = el.closest('.studio-main');
+            const barRect = el.getBoundingClientRect();
+            const mainRect = main?.getBoundingClientRect();
             return {
+              leftInset: mainRect ? barRect.left - mainRect.left : null,
+              rightInset: mainRect ? mainRect.right - barRect.right : null,
               scrollWidth: el.scrollWidth,
               clientWidth: el.clientWidth,
               titleLen: (title?.textContent ?? '').trim().length,
@@ -60,6 +65,10 @@ test.describe('room bar layout', () => {
           });
 
           expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+          expect(metrics.leftInset).not.toBeNull();
+          expect(metrics.rightInset).not.toBeNull();
+          expect(Math.abs((metrics.leftInset ?? 0) - (metrics.rightInset ?? 0))).toBeLessThanOrEqual(1);
+          expect(metrics.leftInset ?? 999).toBeLessThanOrEqual(16);
           if (metrics.titleLen > 0) expect(metrics.titleLen).toBeGreaterThanOrEqual(Math.min(10, metrics.titleLen));
           for (const label of metrics.labelHeights) {
             if (!label.visible) continue;

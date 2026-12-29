@@ -130,6 +130,7 @@ export class AgoraVoiceEngine {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private cloudProxyEnabled = false;
   private gatewayFailCount = 0;
+  private networkQualityAt = 0;
   private networkQuality: { uplink: number; downlink: number } = { uplink: 0, downlink: 0 };
   private joinedAtMs = 0;
   private onTokenWillExpireCallbacks: (() => void)[] = [];
@@ -629,6 +630,7 @@ export class AgoraVoiceEngine {
       });
 
       this.client.on('network-quality', (stats: { uplinkNetworkQuality?: number; downlinkNetworkQuality?: number }) => {
+        this.networkQualityAt = Date.now();
         this.networkQuality = {
           uplink: Number(stats?.uplinkNetworkQuality ?? 0),
           downlink: Number(stats?.downlinkNetworkQuality ?? 0),
@@ -1496,6 +1498,7 @@ export class AgoraVoiceEngine {
     this.micRecoveries = 0;
     this.lastMicRecoveryAt = 0;
     this.isJoined = false;
+    this.networkQualityAt = 0;
     this.isSpeaker = false;
     this.joinedUid = null;
     this.currentChannel = null;
@@ -1621,6 +1624,17 @@ export class AgoraVoiceEngine {
 
   public getNetworkQuality(): { uplink: number; downlink: number } {
     return { ...this.networkQuality };
+  }
+
+  /** Read-only diagnostic metrics: missing data is not a real zero. */
+  public getDoctorMetrics(): { rtt: number | null; sendBitrate: number | null; uplink: number | null } {
+    let rtt: number | null = null, sendBitrate: number | null = null;
+    const valid = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+    if (this.client && this.isJoined) {
+      try { rtt = valid(this.client.getRTCStats()?.RTT); } catch { /* unavailable */ }
+      try { sendBitrate = valid((this.processedVoiceTrack ?? this.localAudioTrack)?.getStats()?.sendBitrate); } catch { /* unavailable */ }
+    }
+    return { rtt, sendBitrate, uplink: this.isJoined && Date.now() - this.networkQualityAt < 10000 && this.networkQuality.uplink > 0 ? valid(this.networkQuality.uplink) : null };
   }
 
   /** Snapshot for Settings › Connection status (numbers only). */

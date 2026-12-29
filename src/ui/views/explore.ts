@@ -1,3 +1,4 @@
+import { icon } from '../icons';
 import { t, type MessageKey } from '../../i18n';
 import type { CHChannel, FeedTopic } from '../../api/types';
 import { avatarHtml } from '../avatar';
@@ -105,33 +106,41 @@ export function exploreView(
   const counts = hallwayPrivacyCounts(options.allChannels);
   const privacyChips = visiblePrivacyChips(counts, options.selectedPrivacy);
   const view = html`
-    <div style="max-width:1100px; margin:0 auto;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+    <div class="hallway-page">
+      <div class="hallway-heading">
         <div>
-          <h2 style="font-size:22px; font-weight:700;">${t('liveRooms')}</h2>
-          <p style="color:var(--text-muted); font-size:13px; margin-top:4px;">${t('liveRoomsHelp')}</p>
+          <h2>${t('liveRooms')}</h2>
+          <p>${t('liveRoomsHelp')}</p>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-secondary" type="button" data-action="open-audio-setup">${t('audioSetupOpen')}</button>
+        <div class="hallway-tools">
+          <button class="btn btn-secondary" type="button" data-action="open-studio-tools">${icon('headphones', 18)} ${t('v3StudioQuick')}</button>
           <button class="btn btn-secondary" data-action="refresh-explore">${t('refresh')}</button>
         </div>
       </div>
+      <div class="hallway-layout">
+      <aside class="hallway-control-panel" aria-label="${t('v3HallwayFilters')}">
+        <h3 class="hallway-panel-title">${t('v3HallwayFilters')}</h3>
       <div class="hallway-filters">
-        <label style="font-size:13px; color:var(--text-muted);">${t('hallwayKeywords')}</label>
-        <input class="form-input" id="hallway-keyword-input" placeholder="${t('hallwayKeywordPlaceholder')}" style="max-width:220px;" />
-        <button class="btn btn-secondary" type="button" data-action="add-hallway-keyword">${t('addKeyword')}</button>
+        <div class="hallway-keyword-group">
+          <label class="hallway-filter-label" for="hallway-keyword-input">${t('hallwayKeywords')}</label>
+          <div class="hallway-keyword-entry">
+            ${icon('search', 16)}
+            <input class="form-input" id="hallway-keyword-input" placeholder="${t('hallwayKeywordPlaceholder')}" />
+            <button class="btn btn-secondary" type="button" data-action="add-hallway-keyword">${t('addKeyword')}</button>
+          </div>
+        </div>
         ${hallway.keywords.map((keyword) => html`
           <span class="hallway-keyword-chip">${keyword}
             <button type="button" class="top-icon-btn" data-action="remove-hallway-keyword" data-keyword="${keyword}">×</button>
           </span>
         `)}
         ${hallway.keywords.length ? html`
-          <label style="font-size:13px; display:flex; align-items:center; gap:6px;">
+          <label class="hallway-filter-toggle">
             <input type="checkbox" id="hallway-only-keywords" data-action="toggle-hallway-only-keywords" ${hallway.onlyKeywordMatches ? 'checked' : ''} />
             ${t('onlyKeywordRooms')}
           </label>
         ` : ''}
-        <label style="font-size:13px; display:flex; align-items:center; gap:6px;">
+        <label class="hallway-filter-toggle">
           <input type="checkbox" id="hallway-show-nsfw" data-action="toggle-hallway-nsfw" ${hallway.showNsfw ? 'checked' : ''} />
           ${t('showNsfwRooms')}
         </label>
@@ -139,9 +148,9 @@ export function exploreView(
       <div class="hallway-chip-rows">
         ${topics.length ? html`
         <div class="topic-chips">
-            <button class="topic-chip ${selectedTopicKey ? '' : 'active'}" type="button" data-action="select-hallway-topic">${t('forYou')}</button>
+            <button class="topic-chip ${selectedTopicKey ? '' : 'active'}" type="button" data-action="select-hallway-topic" aria-pressed="${String(!selectedTopicKey)}">${t('forYou')}</button>
             ${topics.map((topic) => html`
-              <button class="topic-chip ${selectedTopicKey === topic.key ? 'active' : ''}" type="button" data-action="select-hallway-topic" data-topic-key="${topic.key}">${topic.display_name}</button>
+              <button class="topic-chip ${selectedTopicKey === topic.key ? 'active' : ''}" type="button" data-action="select-hallway-topic" data-topic-key="${topic.key}" aria-pressed="${String(selectedTopicKey === topic.key)}">${topic.display_name}</button>
             `)}
         </div>
         <p class="list-note">${t('topicFilterLocalHelp')}</p>
@@ -153,6 +162,7 @@ export function exploreView(
               type="button"
               data-action="select-hallway-privacy"
               data-privacy="${chip.privacy ?? ''}"
+              aria-pressed="${String(options.selectedPrivacy === chip.privacy)}"
             >${chipLabel(chip.privacy, chip.count)}</button>
           `)}
         </div>
@@ -160,6 +170,11 @@ export function exploreView(
           <p class="list-note" data-privacy-pages-checked>${t('roomTypeCheckedPages', { count: options.pagesChecked })}</p>
         ` : ''}
       </div>
+        <div class="hallway-audio-tools">
+          <button class="btn btn-secondary" type="button" data-action="open-audio-setup">${icon('music', 18)} ${t('audioSetupOpen')}</button>
+        </div>
+      </aside>
+      <section class="hallway-feed" aria-label="${t('liveRooms')}">
       ${notices.map((notice) => html`<p class="list-note">${notice}</p>`)}
 
       ${channels.length === 0 ? html`
@@ -178,18 +193,19 @@ export function exploreView(
           const friendSpeaker = channelHasFriendSpeaker(ch.users);
           const runningFor = formatRunningFor(ch.time_created);
           return html`
-          <div class="room-card ${ch.visited ? 'is-visited' : ''} ${access.canJoin ? '' : 'is-static'}" ${access.canJoin ? html`data-action="join-room" data-channel-id="${channelId}"` : ''} data-room-topic="${ch.topic}">
+          <article class="room-card ${ch.visited ? 'is-visited' : ''} ${access.canJoin ? '' : 'is-static'}" ${access.canJoin ? html`data-action="join-room" data-channel-id="${channelId}"` : ''} data-room-topic="${ch.topic}">
             <div>
               <div class="room-card-header">
                 <span class="room-card-club">${housePhoto(ch)} ${ch.club_name || 'Clubhouse'}</span>
                 <div class="room-card-stats">
                   ${privacyBadge(ch)}
-                  <span>👥 ${ch.num_all}</span>
-                  <span>🎙️ ${ch.num_speakers}</span>
+                  <span>${icon('users', 14)} ${ch.num_all}</span>
+                  <span>${icon('mic', 14)} ${ch.num_speakers}</span>
                 </div>
               </div>
-              <div class="room-card-topic">${renderTopicTitle(ch.topic, hallway.keywords)}</div>
+              <h3 class="room-card-topic">${renderTopicTitle(ch.topic, hallway.keywords)}</h3>
               ${privacyLine(ch)}
+              <div class="room-card-meta">
               <div class="replay-note">${ch.is_replay_enabled ? t('replaysOn') : t('replaysOff')}</div>
               <div class="replay-note">${ch.is_clips_enabled ? t('clipsOn') : t('clipsOff')}</div>
               ${runningFor ? html`<div class="replay-note">${runningFor}</div>` : ''}
@@ -197,41 +213,46 @@ export function exploreView(
               ${ch.is_social_mode ? html`<div class="replay-note">${t('socialRoom')}</div>` : ''}
               ${ch.is_nsfw ? html`<div class="replay-note">${t('showNsfwRooms')}</div>` : ''}
               ${friendSpeaker ? html`<div class="replay-note">${t('friendsHere')}: ${friendSpeaker.name}★</div>` : ''}
+              </div>
             </div>
 
-            <div>
+            <div class="room-card-bottom">
               <div class="room-card-speakers">
                 <div class="speaker-avatar-overlap">
-                  ${shown.map((user) => avatarHtml(user, 32))}
+                  ${shown.map((user) => avatarHtml(user, 44))}
                   ${extra > 0 ? html`<span class="room-card-more">${t('moreSpeakers', { count: extra })}</span>` : ''}
                 </div>
                 <div class="speaker-names-list">
                   ${shown.map((user, index) => html`${index > 0 ? ', ' : ''}${speakerName(user)}${ch.creator_user_profile_id === user.user_id ? html` <span class="host-tag">${t('host')}</span>` : ''}`)}
                 </div>
               </div>
-              ${talking.length > 0 ? html`<div class="room-card-speaking">${t('speakingNow', { names: talking.join(', ') })}</div>` : ''}
+              ${talking.length > 0 ? html`<div class="room-card-speaking">${icon('mic', 14)}<span>${t('speakingNow', { names: talking.join(', ') })}</span></div>` : ''}
+              <div class="room-card-actions">
               ${access.canJoin ? html`
-                <button class="btn btn-secondary" style="width:100%;" data-action="join-room" data-channel-id="${channelId}">
+                <button class="btn btn-primary" type="button" data-action="join-room" data-channel-id="${channelId}">
                   ${t('joinStage')}
                 </button>
               ` : html`
-                <button class="btn btn-secondary" style="width:100%;" type="button" disabled title="${t('notVerifiedHint')}">${t('notVerifiedYet')}</button>
+                <button class="btn btn-secondary" type="button" disabled title="${t('notVerifiedHint')}">${t('notVerifiedYet')}</button>
               `}
               ${safeUrl(ch.url) ? html`<button class="btn btn-secondary room-share" type="button" data-action="copy-room-link" data-channel-id="${ch.channel || ch.channel_id}">${t('copyLink')}</button>` : ''}
               ${access.canHide ? html`<button class="btn btn-secondary room-share" type="button" data-action="hide-room" data-channel-id="${ch.channel || ch.channel_id}">${t('hide')}</button>` : ''}
+              </div>
             </div>
-          </div>
+          </article>
         `;
         })}
       </div>
       ${access.canLoadMore ? html`
-        <div style="margin:16px 0; text-align:center;">
+        <div class="hallway-load-more">
           <button class="btn btn-secondary" type="button" data-action="load-more-hallway" ${access.loadingMore ? 'disabled' : ''}>
             ${t('loadMoreRooms')}
           </button>
         </div>
       ` : ''}
       `}
+      </section>
+      </div>
     </div>
   `;
   queueMicrotask(() => {

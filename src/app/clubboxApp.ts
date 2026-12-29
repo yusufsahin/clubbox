@@ -24,6 +24,9 @@ import { wireAppControllers } from './wireControllers.ts';
 import { PubNubRoomSource } from '../api/pubnubRoomSource';
 import { roomSync } from '../api/roomSync';
 import { audioEngine } from '../audio/audioEngine';
+import { openStudioTools, collectStudioDiagnostics } from '../ui/studioToolsDialog';
+import type { DoctorSample } from '../audio/audioDoctor';
+import { openVoiceCalibration } from '../ui/voiceCalibrationDialog';
 import { readAudioPrefs, type AudioPrefs } from '../audio/audioPrefs';
 import {
   audioSetupWarning,
@@ -62,6 +65,7 @@ import { showToast } from '../ui/components/toast';
 import { html, markup, safeUrl } from '../ui/html';
 import { icon } from '../ui/icons';
 import { renderSidebarChrome } from '../ui/shellChrome';
+import { enterSurface } from '../ui/viewMotion';
 import { activityView } from '../ui/views/activity';
 import { exploreView } from '../ui/views/explore';
 import { peopleListView } from '../ui/views/peopleList';
@@ -177,6 +181,7 @@ export class ClubboxApp {
   agoraRoleSyncing = false;
   agoraPromoteFailures = 0;
   roomSession = emptyRoomSession();
+  handRaisePendingGeneration: number | null = null;
   joinInFlight = false;
   joiningChannelId = '';
   authCleanupStarted = false;
@@ -277,7 +282,18 @@ export class ClubboxApp {
   audienceSearchQuery = '';
   recordingChapters: RecordingChapter[] = [];
 
+  private doctorSample(): DoctorSample {
+    const mode = clubhouseClient.getConfig().useSandbox ? 'sandbox' : 'live';
+    const metrics = mode === 'live' ? agoraVoice.getDoctorMetrics() : { rtt: null, sendBitrate: null, uplink: null };
+    return { mode, inRoom: !!this.currentChannel, joined: agoraVoice.getIsJoined(), speaker: this.isMeSpeaker(),
+      muted: audioEngine.getIsMuted(), music: audioEngine.getIsMusicMode(), ...audioEngine.getDoctorState(), ...metrics };
+  }
+
   constructor() {
+    const diagnosticsTimer = window.setInterval(() => {
+      collectStudioDiagnostics(() => this.doctorSample());
+    }, 2000);
+    window.addEventListener('pagehide', () => window.clearInterval(diagnosticsTimer), { once: true });
     installAvatarFallback();
     this.ensureProfileDrawer();
     clubhouseClient.onAuthExpired(() => this.handleAuthExpired());
@@ -387,8 +403,8 @@ export class ClubboxApp {
       this.updateVuMeter(vol);
     });
 
-    audioEngine.onRecordingState((isRec, blobUrl) => {
-      this.handleRecordingStateChange(isRec, blobUrl);
+    audioEngine.onRecordingState((isRec, blobUrl, result) => {
+      this.handleRecordingStateChange(isRec, blobUrl, result);
     });
 
     // Speaking rings: per-track sample + hold (24.5); only toggle changed avatars (no full re-render).
@@ -1176,13 +1192,13 @@ export class ClubboxApp {
     const sandbox = clubhouseClient.getConfig().useSandbox;
     el.innerHTML = markup(html`
         <div class="brand">
-          <div class="brand-icon">🎙️</div>
+          <div class="brand-icon">${icon('mic', 22)}</div>
           <div>
-            <div style="display:flex; align-items:center;">
+            <div class="brand-identity">
               <span class="brand-title">Clubbox</span>
               <span class="mode-badge ${sandbox ? 'sandbox' : 'live'}">${sandbox ? t('sandboxBadge') : t('liveBadge')}</span>
             </div>
-            <div style="font-size:11px; color:var(--text-dim); margin-top:2px;">${t('studioTagline')}</div>
+            <div class="brand-tagline">${t('studioTagline')}</div>
           </div>
         </div>
         ${renderSidebarChrome({
@@ -1274,6 +1290,7 @@ export class ClubboxApp {
     const el = document.getElementById('shell-topbar');
     if (!el) return;
     const onRoomPage = !!this.currentChannel && this.currentTab === 'stage' && !this.selfProfileOpen;
+    el.classList.toggle('top-bar-room', onRoomPage);
     const showBack = !onRoomPage && this.canGoBack();
     el.innerHTML = markup(html`
           <div class="room-meta">
@@ -1316,7 +1333,14 @@ export class ClubboxApp {
   renderView(): void {
     const el = document.getElementById('view-root');
     if (!el) return;
+    const key = this.selfProfileOpen ? `profile:${this.peopleList?.kind ?? 'self'}`
+      : this.currentTab === 'stage' ? `stage:${this.roomSession.generation}` : this.currentTab;
+    const changed = el.dataset.motionView !== key;
+    const hadChat = !!el.querySelector('.stage-chat-panel');
     el.innerHTML = markup(this.renderCurrentView());
+    el.dataset.motionView = key;
+    if (changed) enterSurface(el);
+    else if (!hadChat) enterSurface(el.querySelector<HTMLElement>('.stage-chat-panel'));
   }
 
   public renderStage(): void {
@@ -1326,7 +1350,20 @@ export class ClubboxApp {
       this.renderView();
       return;
     }
-    column.innerHTML = markup(this.stageColumn());
+    const next = markup(this.stageColumn());
+    // The audience search must remain usable even during incoming room updates.
+    const active = document.activeElement;
+    const search = active instanceof HTMLInputElement && active.id === 'audience-search' ? active : null;
+    const selection = search ? [search.selectionStart, search.selectionEnd] as const : null;
+    const handFocused = active instanceof HTMLElement && active.dataset.action === 'toggle-stage-hand';
+    column.innerHTML = next;
+    if (search) {
+      const replacement = column.querySelector<HTMLInputElement>('#audience-search');
+      replacement?.focus({ preventScroll: true });
+      if (replacement && selection?.[0] != null && selection[1] != null) replacement.setSelectionRange(selection[0], selection[1]);
+    } else if (handFocused) {
+      column.querySelector<HTMLElement>('[data-action="toggle-stage-hand"]')?.focus({ preventScroll: true });
+    }
   }
 
   public renderChat(): void {
@@ -1495,7 +1532,7 @@ export class ClubboxApp {
   stageColumn(): ReturnType<typeof html> {
     if (!this.currentChannel) return html``;
     const controls = stageControlFlags(this);
-    const handraiseOn = this.currentChannel.is_handraise_enabled !== false;
+    const handraiseOn = this.currentChannel.is_handraise_enabled !== false && this.currentChannel.handraise_permission !== 0;
     const permission = this.currentChannel.handraise_permission;
     const handraiseMode: 'off' | '1' | '2' = !handraiseOn
       ? 'off'
@@ -1519,8 +1556,16 @@ export class ClubboxApp {
       ...controls,
       canFollow: clubhouseClient.supports('follow'),
       audienceSearch: this.audienceSearchQuery,
+      focusedRemoteUid: audioEngine.getFocusedRemote(),
+      adaptiveListening: audioEngine.getAdaptiveListening(),
       handraiseMode,
       visibilityMode,
+      handRequest: this.me && !this.isMeSpeaker() && !pendingSpeakerInvite(this.currentChannel.users, this.me.user_id) ? {
+        raised: clubhouseClient.isHandRaised(),
+        pending: this.handRaisePendingGeneration === this.roomSession.generation,
+        available: clubhouseClient.supports('audience_reply'),
+        disabled: this.currentChannel.is_handraise_enabled === false || permission === 0,
+      } : undefined,
     });
   }
 
@@ -1569,7 +1614,8 @@ export class ClubboxApp {
       musicMode: audioEngine.getIsMusicMode(),
       recording: audioEngine.getIsRecording(),
       handRaised: clubhouseClient.isHandRaised(),
-      handDisabled: !this.currentChannel || this.isMeSpeaker() || this.currentChannel.is_handraise_enabled === false,
+      handDisabled: !this.currentChannel || this.isMeSpeaker() || this.currentChannel.is_handraise_enabled === false || this.currentChannel.handraise_permission === 0,
+      handPending: this.handRaisePendingGeneration === this.roomSession.generation,
       canRaiseHand: clubhouseClient.supports('audience_reply'),
       showAudioRetry: !!this.currentChannel && this.audioConnected === false && !clubhouseClient.getConfig().useSandbox,
       isSpeaker: this.isMeSpeaker(),
@@ -1888,6 +1934,31 @@ export class ClubboxApp {
       return;
     }
     switch (action) {
+      case 'open-studio-tools':
+        openStudioTools(() => this.doctorSample(), {
+          stemScope: () => {
+            const channel=this.currentChannel;
+            if(!channel || !this.me || !this.roomSession.inRoom || clubhouseClient.getConfig().useSandbox || !agoraVoice.getIsJoined() || !this.recordingAllowed() || this.audioConnected===false)return null;
+            const speakers=channel.users.filter(user=>(user.is_speaker||user.is_moderator)&&String(user.user_id)!==String(this.me?.user_id)).map(user=>({key:String(user.user_id),label:user.name}));
+            if(!speakers.length||speakers.length>4||JSON.stringify(speakers.map(s=>s.key).sort())!==JSON.stringify(audioEngine.getProStemKeys()))return null;
+            return {token:`${this.channelApiId(channel)}:${this.roomSession.generation}`,speakers};
+          },
+          saveRouting: settings=>{
+            // Listening to an existing external source is explicit; never create or switch a capture device here.
+            const volume=Math.max(0,Math.min(1,Number.isFinite(settings.volume)?settings.volume:this.audioPrefs.externalVolume));
+            const db=Math.max(-24,Math.min(0,Number.isFinite(settings.db)?settings.db:this.audioPrefs.externalDuckDb));
+            audioEngine.setExternalMonitor(settings.monitor);audioEngine.setExternalDuckEnabled(settings.duck);audioEngine.setExternalVolume(volume);audioEngine.setExternalDuckDb(db);
+            Object.assign(this.audioPrefs,{externalMonitor:settings.monitor,externalDuck:settings.duck,externalVolume:volume,externalDuckDb:db});this.saveAudioPrefs();this.renderRoomDetails();
+          },
+        });
+        break;
+      case 'open-voice-calibration': {
+        const canMeasure = () => this.currentTab === 'settings' && !this.isAuthGated()
+          && !this.currentChannel && !this.joinInFlight && !this.roomSession.inRoom && !agoraVoice.getIsJoined();
+        if (!canMeasure()) this.showToast(t('calibrationOutsideRoom'), '');
+        else openVoiceCalibration(this.audioPrefs.inputDeviceId, canMeasure);
+        break;
+      }
       case 'nav-back':
         this.goBack();
         break;
@@ -2358,6 +2429,7 @@ export class ClubboxApp {
           this.renderCockpit();
         });
         break;
+      case 'toggle-stage-hand':
       case 'toggle-hand':
         void this.toggleHandRaise();
         break;
@@ -2514,6 +2586,24 @@ export class ClubboxApp {
           void this.inviteToStage(uid);
           if (action === 'profile-invite') this.closeProfileDrawer();
         }
+        break;
+      }
+      case 'toggle-adaptive-listening': {
+        if (!this.currentChannel) break;
+        audioEngine.setAdaptiveListening(!audioEngine.getAdaptiveListening());
+        this.renderStage();
+        document.querySelector<HTMLButtonElement>('[data-action="toggle-adaptive-listening"]')?.focus({ preventScroll: true });
+        break;
+      }
+      case 'focus-speaker': {
+        const uid = el.dataset.userId;
+        if (!uid || uid === String(this.me?.user_id)) break;
+        if (!this.currentChannel?.users.some((user) => user.is_speaker && String(user.user_id) === uid)) break;
+        audioEngine.setFocusedRemote(audioEngine.getFocusedRemote() === uid ? null : uid);
+        this.renderStage();
+        // Stage markup is replaced; keep keyboard focus on the same control.
+        const buttons = document.querySelectorAll<HTMLButtonElement>('[data-action="focus-speaker"]');
+        Array.from(buttons).find((button) => button.dataset.userId === uid)?.focus({ preventScroll: true });
         break;
       }
       case 'speaker-menu': {

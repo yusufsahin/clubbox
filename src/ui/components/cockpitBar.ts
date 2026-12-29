@@ -9,6 +9,7 @@ export interface CockpitState {
   recording: boolean;
   handRaised: boolean;
   handDisabled: boolean;
+  handPending?: boolean;
   canRaiseHand: boolean;
   showAudioRetry: boolean;
   isSpeaker: boolean;
@@ -76,7 +77,8 @@ function toggleBtn(
 
 export function cockpitBar(state: CockpitState): SafeHtml {
   const showAcceptInvite = !!state.invitePending && !state.isSpeaker;
-  const showHand = state.canRaiseHand && !state.isSpeaker && !showAcceptInvite;
+  const showHand = state.inRoom && state.canRaiseHand && !state.isSpeaker && !showAcceptInvite;
+  const handLabel = state.handPending ? t('v3HandPending') : state.handRaised ? t('v3LowerHand') : t('raiseHand');
   const showRecord = state.canRecord || state.recording || state.canClip;
   const micLabel = state.isSpeaker ? (!state.muted ? t('liveBadge') : t('mutedLabel')) : t('micLabel');
   const nq = state.networkQuality;
@@ -154,13 +156,15 @@ export function cockpitBar(state: CockpitState): SafeHtml {
           title: t('acceptInviteTitle'),
           extra: 'id="accept-invite-btn"',
         }) : ''}
-        ${showHand ? toggleBtn('toggle-hand', t('hand'), 'hand', {
-          item: 'hand',
-          active: state.handRaised,
-          disabled: state.handDisabled,
-          title: t('raiseHandTitle'),
-          extra: 'id="hand-btn"',
-        }) : ''}
+        ${showHand ? html`
+          <button class="toggle-state-btn room-hand-control ${state.handRaised ? 'active' : ''}" id="hand-btn" type="button"
+            data-action="toggle-hand" data-room-bar-item="hand" aria-label="${handLabel}"
+            aria-pressed="${state.handRaised ? 'true' : 'false'}" aria-busy="${state.handPending ? 'true' : 'false'}"
+            title="${state.handDisabled && !state.handRaised ? t('handOff') : handLabel}"
+            ${state.handPending || (state.handDisabled && !state.handRaised) ? 'disabled' : ''}>
+            ${icon('hand', 18)}<span class="room-hand-label">${handLabel}</span>
+          </button>
+        ` : ''}
 
         ${state.inRoom ? toggleBtn('toggle-reactions', t('reactions'), 'smile', {
           item: 'reactions',
