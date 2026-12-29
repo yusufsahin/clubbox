@@ -164,7 +164,7 @@ export type ClubboxAppCtlMethods = {
   setupHotkeys: typeof studioCtl.setupHotkeys;
   handleGlobalShortcut: typeof studioCtl.handleGlobalShortcut;
   updateVuMeter: typeof studioCtl.updateVuMeter;
-  handleRecordingStateChange: typeof studioCtl.handleRecordingStateChange;
+  handleRecordingEvent: typeof studioCtl.handleRecordingEvent;
   toggleMute: typeof studioCtl.toggleMute;
   toggleMusicMode: typeof studioCtl.toggleMusicMode;
   queueMusicMode: typeof studioCtl.queueMusicMode;

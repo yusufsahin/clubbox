@@ -164,3 +164,17 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('going to sleep stops and keeps the recording', async () => {
+  const s = await open('dark');
+  try {
+    await enterRoom(s.page);
+    await startRecording(s.page);
+    await s.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('suspend'); });
+    await expect(s.page.locator('.toast', { hasText: 'went to sleep' })).toBeVisible();
+    await expect(s.page.locator('#rec-banner')).toBeHidden();
+    await waitForFile(s.downloads, '.webm');
+  } finally {
+    await s.app.close();
+  }
+});

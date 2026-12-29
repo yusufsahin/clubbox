@@ -57,10 +57,14 @@ export async function handleLifecycleEvent(
 ): Promise<boolean> {
   const action = String(payload?.action || '');
   if (action === 'suspend') {
+    const wasRecording = audioEngine.getIsRecording();
+    const saved = audioEngine.stopRecording();
+    if (wasRecording) this.showToast(t('recordingSuspended'), '🔴');
     if (agoraVoice.getIsJoined()) {
       await agoraVoice.leave();
       this.audioConnected = false;
     }
+    await saved;
     return true;
   }
   if (action === 'resume') {
@@ -716,14 +720,16 @@ export function syncRecBanner(this: ClubboxApp) : void {
   }
 
 export function toggleRecording(this: ClubboxApp) {
-    const starting = !audioEngine.getIsRecording();
+    const state = audioEngine.getRecorderState();
+    if (state === 'starting' || state === 'stopping') return;
+    const starting = state === 'idle';
     if (starting && !this.recordingAllowed()) {
       const allowed = clubhouseClient.getConfig().allowLocalRecording === true;
       this.showToast(t(allowed ? 'recordingNeedsReplay' : 'recordingNeedsConsent'), '🔴');
       return;
     }
     if (starting && !window.confirm(t('recordingConfirm'))) return;
-    audioEngine.toggleRecording();
+    audioEngine.toggleRecording(recordingFilename(this.currentChannel?.topic));
   }
 
 /** Room updates can still carry the old public audience after we made the room social. */
@@ -1101,7 +1107,7 @@ async function runRelease(this: ClubboxApp, options: { skipServer?: boolean }) :
     this.dismissedSpeakerInvite = false;
     this.closeSpeakerInvite(false);
     clubhouseClient.setHandRaised(false);
-    audioEngine.stopRecording();
+    void audioEngine.stopRecording();
     audioEngine.armClip(false);
     audioEngine.stopMicrophone();
     audioEngine.releaseExternal();

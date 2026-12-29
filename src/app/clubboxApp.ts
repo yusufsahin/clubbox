@@ -143,7 +143,6 @@ export class ClubboxApp {
   isProfileDrawerOpen: boolean = false;
   selfProfileOpen = false;
   recordTimerInterval: number | null = null;
-  recordDurationSec: number = 0;
   pingTimer: number | null = null;
   chatTimer: number | null = null;
   activityTimer: number | null = null;
@@ -376,9 +375,7 @@ export class ClubboxApp {
       this.updateVuMeter(vol);
     });
 
-    audioEngine.onRecordingState((isRec, blobUrl) => {
-      this.handleRecordingStateChange(isRec, blobUrl);
-    });
+    audioEngine.onRecordingEvent((event) => this.handleRecordingEvent(event));
 
     // Speaking rings: per-track sample + hold (24.5); only toggle changed avatars (no full re-render).
     agoraVoice.onSpeakingChanges((changes) => {

@@ -41,7 +41,7 @@ const press = (key: string, extra: object = {}) => h.ui.fire('keydown', { key, c
 let off = () => {};
 
 async function record() {
-  off = audioEngine.onRecordingState((on) => h.app.handleRecordingStateChange(on));
+  off = audioEngine.onRecordingEvent((event) => h.app.handleRecordingEvent(event.type === 'stopped' ? { ...event, output: {} } : event));
   h.app.toggleRecording();
   await settle();
   h.app.setupHotkeys();
@@ -91,9 +91,10 @@ test('studio shortcuts are ignored while the prompt is open', async () => {
 
 test('a chapter keeps the time of the key press', async () => {
   await record();
-  h.app.recordDurationSec = 12;
+  let seconds = 12;
+  mock.method(audioEngine, 'getRecordingSeconds', () => seconds);
   press('t', { ctrlKey: true });
-  h.app.recordDurationSec = 30;
+  seconds = 30;
   submit(' Intro talk ');
   await settle();
   assert.deepEqual(h.app.recordingChapters, [{ atSec: 12, title: 'Intro talk' }]);

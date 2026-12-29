@@ -1,4 +1,5 @@
 import type { SoundEffectItem } from '../api/types';
+import { MemorySink, Recorder, type RecorderState, type RecordingEvent } from './recorder';
 import { validateClipDurationSeconds, type ClipResult } from './clipRules';
 import { createVoiceEffectChain, panForUid, type EffectChain } from './effectChain';
 import { externalInputConstraints, SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
@@ -72,8 +73,15 @@ export class AudioEngine {
   private clipReady: Promise<boolean> | null = null;
   private clipArmed = false;
   private clipEpoch = 0;
-  private mediaRecorder: MediaRecorder | null = null;
-  private recordedChunks: Blob[] = [];
+  private recorder = new Recorder({
+    prepare: () => {
+      const ctx = this.initContextIfNeeded();
+      return ctx.state === 'suspended' ? ctx.resume() : undefined;
+    },
+    createMediaRecorder: () => new MediaRecorder(this.recorderDest!.stream, { mimeType: 'audio/webm;codecs=opus' }),
+    createSink: () => new MemorySink(),
+    emit: (event) => this.onRecordingCallbacks.forEach((cb) => cb(event)),
+  });
   private remoteNodes = new Map<string, RemoteAudioNodes>();
   private roomHeard = true;
   private voiceNote: AudioBufferSourceNode | null = null;
@@ -88,7 +96,6 @@ export class AudioEngine {
   private isMuted: boolean = true;
   private isMusicMode: boolean = false;
   private monitorEnabled: boolean = false;
-  private isRecording: boolean = false;
   private simulateMeterOnFailure = false;
   private soundpadVolume: number = 0.8;
   private soundpadVolumeBeforeDuck: number | null = null;
@@ -97,7 +104,7 @@ export class AudioEngine {
   public lastMicConstraints: MediaTrackConstraints | null = null;
 
   private onVolumeChangeCallbacks: ((level: number) => void)[] = [];
-  private onRecordingStateCallbacks: ((isRecording: boolean, blobUrl?: string) => void)[] = [];
+  private onRecordingCallbacks: ((event: RecordingEvent) => void)[] = [];
   private animationFrameId: number | null = null;
   private micStartPromise: Promise<boolean> | null = null;
   private activeVoices = new Set<AudioScheduledSourceNode>();
@@ -1589,62 +1596,35 @@ export class AudioEngine {
 
   // --- Stage Recording ---
 
-  public startRecording(): boolean {
-    if (!this.recorderDest) this.initContextIfNeeded();
-    if (!this.recorderDest) return false;
-
-    try {
-      this.recordedChunks = [];
-      const stream = this.recorderDest.stream;
-      this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
-
-      this.mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) {
-          this.recordedChunks.push(e.data);
-        }
-      };
-
-      this.mediaRecorder.onstop = () => {
-        const blob = new Blob(this.recordedChunks, { type: 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        this.isRecording = false;
-        this.onRecordingStateCallbacks.forEach((cb) => cb(false, url));
-      };
-
-      this.mediaRecorder.start(250);
-      this.isRecording = true;
-      this.onRecordingStateCallbacks.forEach((cb) => cb(true));
-      return true;
-    } catch (err) {
-      console.error('MediaRecorder start failed:', err);
-      return false;
-    }
+  public startRecording(name = ''): boolean {
+    return this.recorder.start(name);
   }
 
-  public stopRecording(): void {
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
-      this.mediaRecorder.stop();
-    }
+  public stopRecording(): Promise<void> {
+    return this.recorder.stop();
   }
 
-  public toggleRecording(): boolean {
-    if (this.isRecording) {
-      this.stopRecording();
-      return false;
-    } else {
-      return this.startRecording();
-    }
+  public toggleRecording(name = ''): boolean {
+    return this.recorder.toggle(name);
   }
 
-  public onRecordingState(cb: (isRecording: boolean, blobUrl?: string) => void): () => void {
-    this.onRecordingStateCallbacks.push(cb);
+  public onRecordingEvent(cb: (event: RecordingEvent) => void): () => void {
+    this.onRecordingCallbacks.push(cb);
     return () => {
-      this.onRecordingStateCallbacks = this.onRecordingStateCallbacks.filter((c) => c !== cb);
+      this.onRecordingCallbacks = this.onRecordingCallbacks.filter((c) => c !== cb);
     };
   }
 
   public getIsRecording(): boolean {
-    return this.isRecording;
+    return this.recorder.active;
+  }
+
+  public getRecorderState(): RecorderState {
+    return this.recorder.state;
+  }
+
+  public getRecordingSeconds(): number {
+    return this.recorder.elapsedSeconds();
   }
 }
 
