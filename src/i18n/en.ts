@@ -516,6 +516,8 @@ export const en = {
   outputUnsupported: 'This browser cannot choose an output device.',
   unnamedDevice: 'Device',
   microphoneChangedTo: 'Microphone changed to {label}',
+  microphoneSwitchFailed: 'Could not switch microphones. Still using the previous one.',
+  musicModeSwitchFailed: 'Could not change music mode. The previous audio setting is back.',
   micLevel: 'Mic level',
   hearMyself: 'Hear myself',
   speakerVolume: 'Their volume',

@@ -8,6 +8,7 @@ import { talkPartners, type PeopleListKind } from '../api/relationship';
 import type { ClubboxAppCtlMethods } from './ctlMethods.ts';
 import { electronAPI } from './electronApi.ts';
 import { stageControlFlags } from './roomCtl.ts';
+import { reportMicLost, selectMicDevice, setMicLevel, switchMusicProfile } from './studioCtl.ts';
 import { wireAppControllers } from './wireControllers.ts';
 
 import { PubNubRoomSource } from '../api/pubnubRoomSource';
@@ -425,6 +426,7 @@ export class ClubboxApp {
     agoraVoice.onMicDeviceChanged((label) => {
       this.showToast(t('microphoneChangedTo', { label }), '🎙️');
     });
+    agoraVoice.onMicLost(() => reportMicLost(this));
     agoraVoice.onTokenWillExpire(() => {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
       void this.renewAgoraToken();
@@ -935,11 +937,7 @@ export class ClubboxApp {
     if (!audioEngine.getIsMusicMode()) {
       const offer = window.confirm(t('externalOfferMusic'));
       if (offer) {
-        await audioEngine.setMusicMode(true);
-        if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
-          await agoraVoice.republish(true);
-        }
-        this.showToast(t('musicHeadphones'), '🎧');
+        if (await switchMusicProfile(this, true)) this.showToast(t('musicHeadphones'), '🎧');
       }
     }
     this.audioPrefs.externalDeviceId = deviceId;
@@ -1597,9 +1595,7 @@ export class ClubboxApp {
       if (target.id === 'room-mic-gain' || target.id === 'mic-vol-slider') {
         const val = parseFloat(target.value);
         if (!Number.isFinite(val)) return;
-        audioEngine.setMicVolume(val);
-        this.audioPrefs.micVolume = val;
-        this.saveAudioPrefs();
+        setMicLevel(this, val);
       }
       if (target.id === 'profile-vol-slider') {
         const uid = target.dataset.userId;
@@ -1717,18 +1713,7 @@ export class ClubboxApp {
       } else if (target instanceof HTMLInputElement && target.id === 'cfg-agora-debug') {
         this.toggleAgoraDebug(target.checked === true);
       } else if (target.id === 'cfg-input-device') {
-        this.audioPrefs.inputDeviceId = target.value;
-        this.saveAudioPrefs();
-        audioEngine.setInputDeviceId(target.value);
-        // In-room: setDevice on the live Agora track — no unpublish/republish (24.4).
-        if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
-          void agoraVoice.switchMicDevice(target.value).then((ok) => {
-            if (!ok) return;
-            const select = target as HTMLSelectElement;
-            const label = select.selectedOptions[0]?.textContent || target.value;
-            this.showToast(t('microphoneChangedTo', { label }), '🎙️');
-          });
-        }
+        void selectMicDevice(this, target as HTMLSelectElement);
       } else if (target.id === 'cfg-output-device') {
         this.audioPrefs.outputDeviceId = target.value;
         this.saveAudioPrefs();

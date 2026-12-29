@@ -518,6 +518,8 @@ export const tr: Record<MessageKey, string> = {
   outputUnsupported: 'Bu tarayıcı çıkış cihazı seçemiyor.',
   unnamedDevice: 'Cihaz',
   microphoneChangedTo: 'Mikrofon değişti: {label}',
+  microphoneSwitchFailed: 'Mikrofon değiştirilemedi. Önceki mikrofon kullanılmaya devam ediyor.',
+  musicModeSwitchFailed: 'Müzik modu değiştirilemedi. Önceki ses ayarına dönüldü.',
   micLevel: 'Mikrofon seviyesi',
   hearMyself: 'Kendimi duy',
   speakerVolume: 'Onun sesi',

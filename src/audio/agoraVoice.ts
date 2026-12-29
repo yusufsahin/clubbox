@@ -90,7 +90,6 @@ export class AgoraVoiceEngine {
   private onRemoteMuteCallbacks: ((report: RemoteMuteReport) => void)[] = [];
   private joinedUid: number | null = null;
   private liveRemoteUids = new Set<string>();
-  private publishing: Promise<void> | null = null;
   private speakingTimer: ReturnType<typeof setInterval> | null = null;
   private speakingHold = new Map<string, SpeakingHoldState>();
   private speakingFlags = new Map<string, boolean>();
@@ -124,6 +123,18 @@ export class AgoraVoiceEngine {
   private deviceListenersBound = false;
   /** Serialize join/leave so a second join awaits the previous leave (24.6). */
   private readonly sessionGate = new ExclusiveAsync();
+  /**
+   * Serializes publish, republish, demote and device switch. Only public entry points and
+   * sessionGate work take it; *Exclusive helpers assume it is held and must not take it again.
+   */
+  private readonly publishGate = new ExclusiveAsync();
+  /** Mic tracks whose capture ended. The post-gain track keeps readyState 'live'. */
+  private readonly endedMicTracks = new WeakSet<ILocalAudioTrack>();
+  private publishedMusicMode = false;
+  private leaving = false;
+  private lastMicRecoveryAt = 0;
+  private micRecoveries = 0;
+  private onMicLostCallbacks: (() => void)[] = [];
   /** Settings › Audio preference (24.7); music mode bypasses at sync time. */
   private aiNoisePreferred = false;
   private denoiserExt: AIDenoiserExtension | null = null;
@@ -169,6 +180,8 @@ export class AgoraVoiceEngine {
     device?: { deviceId?: string; label?: string };
   }): Promise<void> {
     if (!this.isJoined || !this.isSpeaker || !this.localAudioTrack) return;
+    const track = this.localAudioTrack;
+    if (this.endedMicTracks.has(track)) return;
     const plan = planMicrophoneChange(
       {
         state: String(info?.state || ''),
@@ -177,8 +190,50 @@ export class AgoraVoiceEngine {
       this.activeMicDeviceId || audioEngine.getInputDeviceId() || null,
     );
     if (plan.action !== 'switch-default') return;
-    const ok = await this.switchMicDevice('');
-    if (!ok) return;
+    const ok = await this.publishGate.run(async () => {
+      if (this.localAudioTrack !== track || this.endedMicTracks.has(track)) return false;
+      if (await this.switchMicDeviceExclusive('')) return true;
+      this.handleMicEnded(track);
+      return false;
+    });
+    if (ok) await this.reportDefaultMic();
+  }
+
+  /** Capture ended (unplugged, revoked). Covers the default mic, whose device event has another id. */
+  private handleMicEnded(track: ILocalAudioTrack): void {
+    if (this.localAudioTrack !== track || this.endedMicTracks.has(track)) return;
+    this.endedMicTracks.add(track);
+    void this.publishGate.run(async () => {
+      if (this.localAudioTrack !== track || !this.isJoined || !this.isSpeaker) return;
+      const now = Date.now();
+      this.micRecoveries = now - this.lastMicRecoveryAt < 10_000 ? this.micRecoveries + 1 : 1;
+      this.lastMicRecoveryAt = now;
+      await this.unpublishLocal();
+      audioEngine.stopMicrophone();
+      audioEngine.setInputDeviceId('');
+      try {
+        // A device that keeps dying must not republish forever.
+        if (this.micRecoveries > 3) throw new Error('microphone keeps ending');
+        await this.publishBroadcastExclusive(this.publishedMusicMode, { alreadyLive: true });
+      } catch (err) {
+        console.warn('[AgoraRTC] mic recovery failed:', this.formatAgoraError(err));
+        audioEngine.setMuted(true);
+        this.onMicLostCallbacks.forEach((cb) => cb());
+        return;
+      }
+      await this.syncVoiceEffectExclusive();
+      void this.reportDefaultMic();
+    });
+  }
+
+  public onMicLost(cb: () => void): () => void {
+    this.onMicLostCallbacks.push(cb);
+    return () => {
+      this.onMicLostCallbacks = this.onMicLostCallbacks.filter((entry) => entry !== cb);
+    };
+  }
+
+  private async reportDefaultMic(): Promise<void> {
     let label = 'default';
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
@@ -211,25 +266,55 @@ export class AgoraVoiceEngine {
    * Switch the published mic without unpublish/republish (24.4).
    * Empty deviceId → OS default.
    */
-  public async switchMicDevice(deviceId: string): Promise<boolean> {
+  public switchMicDevice(deviceId: string): Promise<boolean> {
+    return this.publishGate.run(() => this.switchMicDeviceExclusive(deviceId));
+  }
+
+  private async switchMicDeviceExclusive(deviceId: string): Promise<boolean> {
     if (!this.localAudioTrack || !this.isJoined || !this.isSpeaker) return false;
     const track = this.localAudioTrack as ILocalAudioTrack & {
       setDevice?: (id: string) => Promise<void>;
     };
     if (typeof track.setDevice !== 'function') return false;
+    let ok = true;
     try {
       await track.setDevice(deviceId || 'default');
       this.activeMicDeviceId = deviceId || 'default';
-      audioEngine.setInputDeviceId(this.activeMicDeviceId === 'default' ? '' : this.activeMicDeviceId);
-      try {
-        audioEngine.adoptMicrophoneTrack(this.localAudioTrack.getMediaStreamTrack());
-      } catch {
-        // VU/monitor rewire is best-effort
-      }
-      return true;
+      audioEngine.setInputDeviceId(this.getActiveMicDeviceId());
     } catch (err) {
+      ok = false;
       console.warn('[AgoraRTC] setDevice failed:', this.formatAgoraError(err));
-      return false;
+    }
+    // On failure the SDK reopens the previous device, so the capture may be new either way.
+    this.setMicSendVolume(audioEngine.getMicVolume());
+    try {
+      audioEngine.adoptMicrophoneTrack(track.getMediaStreamTrack());
+    } catch {
+      // VU/monitor rewire is best-effort
+    }
+    return ok;
+  }
+
+  /** Device the published mic uses; '' is the OS default. */
+  public getActiveMicDeviceId(): string {
+    return this.activeMicDeviceId === 'default' ? '' : this.activeMicDeviceId;
+  }
+
+  public hasMicTrack(): boolean {
+    return !!this.localAudioTrack;
+  }
+
+  /**
+   * Mic level sent to the room (0–1). Only the raw track carries it: the processed
+   * voice track is fed from this track's post-gain output.
+   */
+  public setMicSendVolume(gain: number): void {
+    if (!this.localAudioTrack) return;
+    const volume = Math.max(0, Math.min(100, Math.round(gain * 100)));
+    try {
+      this.localAudioTrack.setVolume(volume);
+    } catch (err) {
+      console.warn('[AgoraRTC] mic volume failed:', this.formatAgoraError(err));
     }
   }
 
@@ -628,7 +713,7 @@ export class AgoraVoiceEngine {
 
       if (options.isSpeaker) {
         try {
-          await this.publishBroadcast(options.isMusicMode, { alreadyLive: options.keepMute === true });
+          await this.publishGate.run(() => this.publishBroadcastExclusive(options.isMusicMode, { alreadyLive: options.keepMute === true }));
         } catch (publishErr) {
           // Stay joined so the host can still hear the room; mic can retry on unmute.
           console.warn('[AgoraRTC] Host join ok but publish failed:', this.formatAgoraError(publishErr));
@@ -669,16 +754,19 @@ export class AgoraVoiceEngine {
   }
 
   /** Ensure mic is open and published (unmute / retry). */
-  public async ensurePublished(isMusicMode: boolean): Promise<boolean> {
-    if (!this.client || !this.isJoined || !this.isSpeaker) return false;
-    if (this.localAudioTrack && !this.publishing) return true;
-    try {
-      await this.publishBroadcast(isMusicMode, { alreadyLive: true });
-      return true;
-    } catch (err) {
-      console.warn('[AgoraRTC] ensurePublished failed:', this.formatAgoraError(err));
-      return false;
-    }
+  public ensurePublished(isMusicMode: boolean): Promise<boolean> {
+    return this.publishGate.run(async () => {
+      if (!this.client || !this.isJoined || !this.isSpeaker) return false;
+      if (this.localAudioTrack && !this.endedMicTracks.has(this.localAudioTrack)) return true;
+      try {
+        if (this.localAudioTrack) await this.unpublishLocal();
+        await this.publishBroadcastExclusive(isMusicMode, { alreadyLive: true });
+        return true;
+      } catch (err) {
+        console.warn('[AgoraRTC] ensurePublished failed:', this.formatAgoraError(err));
+        return false;
+      }
+    });
   }
 
   private async logAgora(endpoint: string, ok: boolean, source: string, error?: string): Promise<void> {
@@ -699,44 +787,48 @@ export class AgoraVoiceEngine {
     }
   }
 
-  public async promoteToSpeaker(options: { keepMute?: boolean } = {}): Promise<boolean> {
-    if (!this.client || !this.isJoined) return false;
-    try {
-      await this.client.setClientRole('host');
-      this.isSpeaker = true;
-      await this.publishBroadcast(audioEngine.getIsMusicMode(), { alreadyLive: options.keepMute === true });
-      return true;
-    } catch (err) {
-      console.warn('[AgoraRTC] Promote to speaker failed:', err);
-      return false;
-    }
+  public promoteToSpeaker(options: { keepMute?: boolean } = {}): Promise<boolean> {
+    return this.publishGate.run(async () => {
+      if (!this.client || !this.isJoined || this.leaving) return false;
+      try {
+        await this.client.setClientRole('host');
+        this.isSpeaker = true;
+        if (!this.localAudioTrack) {
+          await this.publishBroadcastExclusive(audioEngine.getIsMusicMode(), { alreadyLive: options.keepMute === true });
+        }
+        return true;
+      } catch (err) {
+        console.warn('[AgoraRTC] Promote to speaker failed:', err);
+        return false;
+      }
+    });
   }
 
-  public async demoteToAudience(): Promise<void> {
-    if (!this.client || !this.isJoined) return;
-    await this.unpublishLocal();
-    await this.client.setClientRole('audience');
-    this.isSpeaker = false;
+  public demoteToAudience(): Promise<void> {
+    return this.publishGate.run(async () => {
+      if (!this.client || !this.isJoined) return;
+      await this.unpublishLocal();
+      audioEngine.stopMicrophone();
+      audioEngine.releaseExternal();
+      await this.client.setClientRole('audience');
+      this.isSpeaker = false;
+    });
   }
 
-  public async republish(isMusicMode: boolean): Promise<void> {
+  public republish(isMusicMode: boolean): Promise<void> {
+    return this.publishGate.run(() => this.republishExclusive(isMusicMode));
+  }
+
+  private async republishExclusive(isMusicMode: boolean): Promise<void> {
     if (!this.client || !this.isJoined || !this.isSpeaker) return;
     await this.unpublishLocal();
-    await this.publishBroadcast(isMusicMode, { alreadyLive: true });
-    await this.syncVoiceEffectPublish();
-  }
-
-  /** One mic publish at a time; a second caller shares the one in flight. */
-  private publishBroadcast(isMusicMode: boolean, opts: { alreadyLive?: boolean } = {}): Promise<void> {
-    if (this.publishing) return this.publishing;
-    this.publishing = this.publishBroadcastExclusive(isMusicMode, opts).finally(() => {
-      this.publishing = null;
-    });
-    return this.publishing;
+    await this.publishBroadcastExclusive(isMusicMode, { alreadyLive: true });
+    await this.syncVoiceEffectExclusive();
   }
 
   private async publishBroadcastExclusive(isMusicMode: boolean, opts: { alreadyLive?: boolean }): Promise<void> {
     if (!this.client) return;
+    this.publishedMusicMode = isMusicMode;
     const AgoraRTC = await this.loadSdk();
 
     const keepMuted = keepMicMuteOnRepublish(opts.alreadyLive === true, audioEngine.getIsMuted());
@@ -776,6 +868,9 @@ export class AgoraVoiceEngine {
     }
 
     const track = this.localAudioTrack;
+    track.on('track-ended', () => this.handleMicEnded(track));
+    // setVolume swaps in the SDK's post-gain track, so apply it before adopting.
+    this.setMicSendVolume(audioEngine.getMicVolume());
     // Mute before publishing (as the web client does) so no audio leaks while joining the stage.
     const startMuted = audioEngine.getIsMuted();
     if (startMuted) await this.setMuted(true);
@@ -1036,7 +1131,11 @@ export class AgoraVoiceEngine {
   }
 
   /** Switch mic publish between raw SDK track and processed custom (G-20). */
-  public async syncVoiceEffectPublish(): Promise<void> {
+  public syncVoiceEffectPublish(): Promise<void> {
+    return this.publishGate.run(() => this.syncVoiceEffectExclusive());
+  }
+
+  private async syncVoiceEffectExclusive(): Promise<void> {
     if (!this.client || !this.isJoined || !this.isSpeaker || !this.localAudioTrack) return;
     const effect = audioEngine.getBroadcastEffect();
     const plan = voicePublishPlan({
@@ -1046,7 +1145,7 @@ export class AgoraVoiceEngine {
     });
     if (plan === 'raw-mic') {
       if (this.processedVoiceTrack) {
-        await this.republish(audioEngine.getIsMusicMode());
+        await this.republishExclusive(audioEngine.getIsMusicMode());
       }
       return;
     }
@@ -1177,7 +1276,12 @@ export class AgoraVoiceEngine {
 
   private async leaveExclusive(): Promise<void> {
     try {
-      await this.unpublishLocal();
+      // Queued publish work must not reopen the mic while leaving.
+      this.leaving = true;
+      await this.publishGate.run(async () => {
+        this.isSpeaker = false;
+        await this.unpublishLocal();
+      });
     } catch (err) {
       console.warn('[AgoraRTC] Unpublish on leave failed:', err);
     }
@@ -1194,6 +1298,9 @@ export class AgoraVoiceEngine {
       }
     }
     this.stopSpeakingSampler();
+    this.leaving = false;
+    this.micRecoveries = 0;
+    this.lastMicRecoveryAt = 0;
     this.isJoined = false;
     this.isSpeaker = false;
     this.joinedUid = null;

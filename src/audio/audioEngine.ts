@@ -183,9 +183,12 @@ export class AudioEngine {
   }
 
   public ensureMicrophone(): Promise<boolean> {
-    const live = this.micStream?.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
-    if (live) return Promise.resolve(true);
+    if (this.isMicrophoneLive()) return Promise.resolve(true);
     return this.startMicrophone();
+  }
+
+  public isMicrophoneLive(): boolean {
+    return this.micStream?.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
   }
 
   private trackMicrophoneStart(run: Promise<boolean>): Promise<boolean> {
@@ -269,7 +272,7 @@ export class AudioEngine {
       this.micSource = ctx.createMediaStreamSource(this.micStream);
 
       this.micGain = ctx.createGain();
-      this.micGain.gain.value = this.isMuted ? 0 : this.micVolume;
+      this.micGain.gain.value = this.localMicGain();
       this.micSource.connect(this.micGain);
 
       this.monitorGain = ctx.createGain();
@@ -304,7 +307,7 @@ export class AudioEngine {
       const now = this.ctx.currentTime;
       this.micGain.gain.cancelScheduledValues(now);
       this.micGain.gain.setValueAtTime(this.micGain.gain.value, now);
-      this.micGain.gain.setTargetAtTime(this.isMuted ? 0 : this.micVolume, now, 0.015);
+      this.micGain.gain.setTargetAtTime(this.localMicGain(), now, 0.015);
     }
     return this.isMuted;
   }
@@ -333,7 +336,7 @@ export class AudioEngine {
     this.micStream = new MediaStream([track]);
     this.micSource = ctx.createMediaStreamSource(this.micStream);
     this.micGain = ctx.createGain();
-    this.micGain.gain.value = this.isMuted ? 0 : this.micVolume;
+    this.micGain.gain.value = this.localMicGain();
     this.micSource.connect(this.micGain);
     this.monitorGain = ctx.createGain();
     this.monitorGain.gain.value = 1;
@@ -357,7 +360,7 @@ export class AudioEngine {
     this.isMusicMode = enabled;
     // Agora owns the live mic — republish applies the new encoder/AEC. A second
     // getUserMedia here steals the device and leaves speech processing on the wire.
-    if (!this.micOwnedExternally) {
+    if (!this.micOwnedExternally && (this.isMicrophoneLive() || this.micStartPromise)) {
       await this.restartMicrophone();
     }
     return this.isMusicMode;
@@ -513,7 +516,13 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     this.micGain.gain.cancelScheduledValues(now);
     this.micGain.gain.setValueAtTime(this.micGain.gain.value, now);
-    this.micGain.gain.setTargetAtTime(this.micVolume, now, 0.015);
+    this.micGain.gain.setTargetAtTime(this.localMicGain(), now, 0.015);
+  }
+
+  /** An adopted Agora track already carries the mic volume (ILocalAudioTrack.setVolume). */
+  private localMicGain(): number {
+    if (this.isMuted) return 0;
+    return this.micOwnedExternally ? 1 : this.micVolume;
   }
 
   public getMicVolume(): number {

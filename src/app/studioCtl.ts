@@ -309,11 +309,70 @@ export function queueMusicMode(this: ClubboxApp, enabled: boolean): void {
     });
   }
 
-export async function applyMusicMode(this: ClubboxApp) : Promise<void> {
-    await audioEngine.toggleMusicMode();
-    if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
-      await agoraVoice.republish(audioEngine.getIsMusicMode());
+/** Republish with the new profile; on failure go back to the previous one once. */
+export async function switchMusicProfile(app: ClubboxApp, enabled: boolean): Promise<boolean> {
+    await audioEngine.setMusicMode(enabled);
+    if (!agoraVoice.getIsJoined() || !agoraVoice.getIsSpeaker()) return true;
+    try {
+      await agoraVoice.republish(enabled);
+      return true;
+    } catch (err) {
+      console.warn('[Clubbox] music mode republish failed:', err);
     }
+    await audioEngine.setMusicMode(!enabled);
+    try {
+      await agoraVoice.republish(!enabled);
+      app.showToast(t('musicModeSwitchFailed'), '🎙️');
+    } catch (err) {
+      console.warn('[Clubbox] previous profile republish failed:', err);
+      reportMicLost(app);
+    }
+    app.renderCockpit();
+    app.renderRoomDetails();
+    return false;
+  }
+
+export function reportMicLost(app: ClubboxApp): void {
+    audioEngine.setMuted(true);
+    app.showToast(t('micStageFailed'), '🔇');
+    app.renderCockpit();
+    app.renderStage();
+  }
+
+export function setMicLevel(app: ClubboxApp, value: number): void {
+    audioEngine.setMicVolume(value);
+    agoraVoice.setMicSendVolume(value);
+    app.audioPrefs.micVolume = value;
+    app.saveAudioPrefs();
+  }
+
+/** Settings mic picker. The preference changes only after the switch worked. */
+export async function selectMicDevice(app: ClubboxApp, select: HTMLSelectElement): Promise<void> {
+    const deviceId = select.value;
+    const label = select.selectedOptions[0]?.textContent || deviceId;
+    const inRoom = agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker() && agoraVoice.hasMicTrack();
+    if (inRoom) {
+      const previous = agoraVoice.getActiveMicDeviceId();
+      // In-room: setDevice on the live Agora track — no unpublish/republish (24.4).
+      if (!await agoraVoice.switchMicDevice(deviceId)) {
+        audioEngine.setInputDeviceId(previous);
+        app.audioPrefs.inputDeviceId = previous;
+        app.saveAudioPrefs();
+        select.value = previous;
+        const current = document.getElementById('cfg-input-device') as HTMLSelectElement | null;
+        if (current) current.value = previous;
+        app.showToast(t('microphoneSwitchFailed'), '🔇');
+        return;
+      }
+      app.showToast(t('microphoneChangedTo', { label }), '🎙️');
+    }
+    audioEngine.setInputDeviceId(deviceId);
+    app.audioPrefs.inputDeviceId = deviceId;
+    app.saveAudioPrefs();
+  }
+
+export async function applyMusicMode(this: ClubboxApp) : Promise<void> {
+    if (!await switchMusicProfile(this, !audioEngine.getIsMusicMode())) return;
     const isMusic = audioEngine.getIsMusicMode();
     const btn = document.getElementById('music-mode-btn');
     if (btn) btn.classList.toggle('active', isMusic);
