@@ -80,14 +80,15 @@ for (const theme of ['light', 'dark'] as const) {
       const warning = page.locator('.toast', { hasText: 'Use headphones in music mode' });
       await expect(warning).toHaveCount(0);
       await page.locator('[data-action="toggle-music"]').click();
+      // The button can turn active before the preference is saved; this toast comes after.
+      await expect(page.locator('.toast', { hasText: 'Music Mode ON' })).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('[data-action="toggle-music"]')).toHaveClass(/active/);
       await (await openSounds(page)).fill('0.4');
 
       await page.reload();
       await ready(page, theme);
       await hostRoom(page);
-      // Shown only after the real microphone has opened.
-      await expect(warning).toBeVisible({ timeout: 20_000 });
+      await expect(warning).toBeVisible();
       await expect(page.locator('[data-action="toggle-music"]')).toHaveClass(/active/);
       await expect(await openSounds(page)).toHaveValue('0.4');
       await page.screenshot({ path: path.join(shotDir, `${theme}-music-mode-restored.png`), animations: 'disabled' });
