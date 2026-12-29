@@ -22,6 +22,7 @@ const {
   isAllowedShellChannel,
   sanitizeNotificationPayload,
   sanitizeApiLogAppend,
+  allowsClipboardWrite,
 } = require('./ipcGuard.cjs');
 const { appendApiLog, apiLogDir, summarizeApiLog } = require('./apiLog.cjs');
 const { runStartupTriage } = require('./apiTriage.cjs');
@@ -213,14 +214,17 @@ function createWindow() {
     const mainId = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.id : -1;
     return !!(webContents && (webContents.id === mainId || webContents.id === recorderWebContentsId));
   };
+  const isMainContents = (webContents) =>
+    !!(webContents && mainWindow && !mainWindow.isDestroyed() && webContents.id === mainWindow.webContents.id);
   // Chromium asks both check + request for getUserMedia. Request-only leaves mic denied.
   session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
     if (permission === 'media' || permission === 'microphone' || permission === 'audioCapture') {
       return allowMediaFor(webContents);
     }
-    return false;
+    return allowsClipboardWrite(permission, isMainContents(webContents));
   });
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (allowsClipboardWrite(permission, isMainContents(webContents))) return callback(true);
     if (
       (permission === 'media' || permission === 'microphone' || permission === 'audioCapture')
       && allowMediaFor(webContents)

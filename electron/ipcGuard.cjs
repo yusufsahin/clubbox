@@ -128,7 +128,13 @@ function sanitizeApiLogAppend(record) {
   };
 }
 
+/** Copy buttons need write-only clipboard access, and only in the main window. */
+function allowsClipboardWrite(permission, isMainWindow) {
+  return permission === 'clipboard-sanitized-write' && isMainWindow === true;
+}
+
 module.exports = {
+  allowsClipboardWrite,
   isAllowedEndpoint,
   isPlainPayload,
   pickHeaders,

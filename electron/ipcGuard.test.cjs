@@ -9,6 +9,7 @@ const {
   sanitizeNotificationPayload,
   sanitizeApiLogAppend,
   TRUSTED_CHANNELS,
+  allowsClipboardWrite,
 } = require('./ipcGuard.cjs');
 
 test('shell channel allowlist covers api-log open/stats only', () => {
@@ -64,4 +65,10 @@ test('request allowlist rejects unknown endpoints and unsafe payloads', () => {
   assert.equal(headers.Cookie, undefined);
   assert.equal(headers.Accept, 'application/json');
   assert.equal(headers['X-Clubbox-Web-Session'], '1');
+});
+
+test('only the main window may write to the clipboard', () => {
+  assert.equal(allowsClipboardWrite('clipboard-sanitized-write', true), true);
+  assert.equal(allowsClipboardWrite('clipboard-sanitized-write', false), false);
+  assert.equal(allowsClipboardWrite('clipboard-read', true), false);
 });

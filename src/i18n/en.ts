@@ -596,7 +596,7 @@ export const en = {
   evidenceLogPromoted: 'Promoted from use: {endpoints}',
   evidenceLogPending: 'Triage pending: {count} live failure(s) for api:triage',
   apiHealthTitle: 'API Health',
-  apiHealthHelp: 'Recent live failures. Reports are redacted: endpoint, method, status, body keys, and error message — never tokens or names.',
+  apiHealthHelp: 'Recent live failures. Reports include the endpoint, method, status, body keys and error message. Tokens, emails and phone numbers are masked, but names in the error text can remain, so check before sharing.',
   apiHealthEmpty: 'No failures recorded this session.',
   apiHealthCopy: 'Copy report',
   apiHealthResetUnsupported: 'Reset unsupported routes',

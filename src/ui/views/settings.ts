@@ -54,6 +54,7 @@ export type ApiHealthRow = {
   status: number;
   message: string;
   time: string;
+  count?: number;
 };
 
 export type ConnectionStatusReadout = {
@@ -290,7 +291,7 @@ export function settingsView(
           <div class="api-health-list" style="display:flex; flex-direction:column; gap:10px; margin-bottom:16px;">
             ${apiHealth.slice(-12).reverse().map((row) => html`
               <div style="font-size:12px; border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
-                <div style="font-weight:600;">${row.endpoint} · ${row.method} · ${row.status}</div>
+                <div style="font-weight:600;">${row.endpoint} · ${row.method} · ${row.status}${row.count && row.count > 1 ? ` · ×${row.count}` : ''}</div>
                 <div style="color:var(--text-muted); margin-top:4px;">${row.time}</div>
                 <div style="margin-top:4px;">${row.message}</div>
               </div>

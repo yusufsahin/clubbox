@@ -598,7 +598,7 @@ export const tr: Record<MessageKey, string> = {
   evidenceLogPromoted: 'Kullanımdan yükseltildi: {endpoints}',
   evidenceLogPending: 'Triage bekliyor: api:triage için {count} canlı hata',
   apiHealthTitle: 'API Sağlığı',
-  apiHealthHelp: 'Son canlı hatalar. Raporlar redakte edilir: uç, yöntem, durum, gövde anahtarları ve hata — asla token veya isim yok.',
+  apiHealthHelp: 'Son canlı hatalar. Raporlar uç, yöntem, durum, gövde anahtarları ve hata mesajını içerir. Token, e-posta ve telefon numaraları maskelenir ancak hata metnindeki isimler kalabilir; paylaşmadan önce kontrol et.',
   apiHealthEmpty: 'Bu oturumda kayıtlı hata yok.',
   apiHealthCopy: 'Raporu kopyala',
   apiHealthResetUnsupported: 'Desteklenmeyen rotaları sıfırla',
