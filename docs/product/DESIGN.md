@@ -180,6 +180,8 @@ Rules:
 - Role changes from realtime events or API responses drive Agora `setClientRole` + publish/unpublish; muted by default after promotion.
 - Every transition is a pure function `next(state, event) → {state, effects[]}` with unit tests (TDD).
 
+**As built (2026-12-29):** the pure machine `src/domain/roomSession.ts`, `RoomEffectRunner` and `RoomSessionController` run only in BDD and unit tests. The app runs `src/app/roomCtl.ts` with the generation guards in `src/api/guards.ts`; `RealtimeRoomCoordinator` owns `active_ping` and `roomCtl` owns the chat fallback. Rejoins and leaves are single-flight. `tests/roomLifecycle.test.ts` covers this path.
+
 ---
 
 ## 5. Realtime
@@ -249,7 +251,7 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-12 | Houses, events, notifications, replays absent | — | S3 | Closed in Task 11.7 — bundle house/replay/highlight routes + BDD; events/notifications via experimental GET |
 | G-13 | Mutation flags wrong for all in-bundle routes | webApiRoutes.json | S2 | Closed in 0fcb781 (10.2) |
 | G-14 | Sandbox implemented as if-branches + public `sandbox*` methods in the live client | client.ts (~1,140 lines) | S4 | Closed in 500df0a (11.1) |
-| G-15 | `main.ts` ~2,300 lines mixes state, timers, API calls, rendering | main.ts | S4 | Closed in 11.2 — `src/app/*Ctl.ts` + domain `roomSession`; `main.ts` bootstrap only |
+| G-15 | `main.ts` ~2,300 lines mixes state, timers, API calls, rendering | main.ts | S4 | Closed in 11.2 — `src/app/*Ctl.ts`; `main.ts` bootstrap only. The domain `roomSession` is test-only (see §4) |
 | G-16 | No log out | — | S3 | Closed in 66c8c22 (10.3 / ACC-3) |
 | G-17 | Discovery depends on the owner browsing; only 1 chunk scanned | recorder | S2 (process) | Closed in aab24e4 (11.0 bundle crawler) |
 | G-18 | Clubdeck-level studio features missing: chapters, paste link, audience search, keyword filters, mute everyone, ping multi-select | — | S3 | Closed in Task 11.5 — ping multi-select (RH-9); mute everyone was 11.3 |
@@ -258,6 +260,8 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-21 | Whether `createCustomAudioTrack` actually carries audio was never measured (older comment: custom tracks stayed silent); no `getLocalAudioStats` check | `agoraVoice.getSendStats` | S2 | Open — owner 24.1b / Phase 29 LIVE-CHECK (bytesSent > 0 while a pad plays) |
 | G-22 | PubNub disconnect reason not logged (`pubnub_status` only said "disconnected") | `pubnubClient.cjs` / main api-log | S2 | Closed in 024968d (26.1) — `http_<n>` / invalid_json / network / timeout / aborted |
 | G-23 | Sign-in window and popups used `sandbox:false` | `electron/main.cjs` / `windowPrefs.cjs` | S2 | Closed in cd49319 (27.1) — sandbox:true + shared prefs |
+| G-24 | Coordinator ran a second, unused chat poller that ignored the hidden-window pause | `realtimeRoomCoordinator.ts` | S2 | Closed in 33.2 |
+| G-25 | Overlapping rejoins and leaves sent duplicate `join_channel` / `leave_channel`; late events acted during a leave | `roomCtl.ts` | S2 | Closed in 33.2 — single-flight rejoin and leave |
 
 ### Phase 12 decisions (closed — not blockers)
 

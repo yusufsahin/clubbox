@@ -23,6 +23,14 @@ import { popView } from './viewStack.ts';
 
 const CHAT_POLL_MS = 15_000;
 
+type RejoinFlight = { generation: number; fresh: boolean; done: Promise<void> };
+const rejoinFlights = new WeakMap<ClubboxApp, RejoinFlight>();
+const leaveFlights = new WeakMap<ClubboxApp, Promise<void>>();
+
+function inRoomSession(app: ClubboxApp, generation: number): boolean {
+  return app.roomSession.generation === generation && app.roomSession.inRoom && !!app.currentChannel;
+}
+
 function reportMicFailure(app: ClubboxApp): void {
   if (audioEngine.lastMicError === 'system') {
     app.showToast(t('micPermissionDenied'), '🔇');
@@ -782,8 +790,12 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       const joined = preset ?? await clubhouseClient.joinChannel(channelId);
       const committed = commitJoin(this.roomSession, generation);
       if (!committed) {
-        // Leave raced ahead of join — drop the server-side ghost presence.
-        if (!preset && clubhouseClient.supports('leave_channel')) {
+        // Leave raced ahead of join — drop the server-side ghost presence,
+        // unless the user has since chosen this same room again.
+        const wantedAgain = (this.joinInFlight && this.joiningChannelId === channelId)
+          || (this.roomSession.inRoom && !!this.currentChannel
+            && (this.channelApiId(this.currentChannel) === channelId || String(this.currentChannel.channel_id) === channelId));
+        if (!preset && !wantedAgain && clubhouseClient.supports('leave_channel')) {
           void clubhouseClient.leaveChannel(channelId).catch(() => undefined);
         }
         return;
@@ -911,8 +923,27 @@ export async function renewAgoraToken(this: ClubboxApp): Promise<void> {
 
 /** After an Agora drop (24.2) or token did-expire (24.3): optionally refresh token, then rejoin. */
 export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean): Promise<void> {
-  if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
   const generation = this.roomSession.generation;
+  if (!inRoomSession(this, generation) || !this.me || clubhouseClient.getConfig().useSandbox) return;
+  // Resume, drop recovery and token expiry can fire together; a second join_channel gets us kicked.
+  const running = rejoinFlights.get(this);
+  const same = running?.generation === generation ? running : null;
+  if (same && (same.fresh || !freshToken)) return same.done;
+  const flight: RejoinFlight = {
+    generation,
+    fresh: freshToken,
+    done: (same ? same.done : Promise.resolve())
+      .then(() => runRejoin.call(this, generation, freshToken))
+      .finally(() => {
+        if (rejoinFlights.get(this) === flight) rejoinFlights.delete(this);
+      }),
+  };
+  rejoinFlights.set(this, flight);
+  return flight.done;
+}
+
+async function runRejoin(this: ClubboxApp, generation: number, freshToken: boolean): Promise<void> {
+  if (!inRoomSession(this, generation) || !this.currentChannel) return;
   try {
     if (freshToken) {
       const channelId = this.channelApiId(this.currentChannel);
@@ -942,7 +973,7 @@ export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean
 }
 
 export async function connectRoomAudio(this: ClubboxApp, generation: number) : Promise<void> {
-    if (this.roomSession.generation !== generation || !this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
+    if (!inRoomSession(this, generation) || !this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
     if (!this.me) {
       this.audioConnected = false;
       this.showToast(t('signInToHear'), '🔑');
@@ -988,6 +1019,14 @@ export async function connectRoomAudio(this: ClubboxApp, generation: number) : P
   }
 
 export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer?: boolean } = {}) : Promise<void> {
+    const running = leaveFlights.get(this);
+    if (running) return running;
+    const done = runRelease.call(this, options).finally(() => leaveFlights.delete(this));
+    leaveFlights.set(this, done);
+    return done;
+  }
+
+async function runRelease(this: ClubboxApp, options: { skipServer?: boolean }) : Promise<void> {
     const channel = this.currentChannel;
     const channelId = channel ? this.channelApiId(channel) : null;
     this.privateVoice = false;
@@ -1030,8 +1069,15 @@ export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer
   }
 
 export async function leaveRoom(this: ClubboxApp, options: { silent?: boolean; end?: boolean } = {}) {
+    const running = leaveFlights.get(this);
+    if (running) {
+      await running;
+      return;
+    }
     const channel = this.currentChannel;
     const hadRoom = !!channel;
+    const generation = this.roomSession.generation;
+    const releasedElsewhere = () => this.roomSession.generation !== generation;
     if (!hadRoom && !this.joinInFlight && !agoraVoice.getIsJoined() && !audioEngine.getIsRecording()) return;
     const myId = this.me?.user_id ?? clubhouseClient.getCurrentUserId();
     const closes = !!channel && myId != null && leaveClosesRoom(channel.users, myId);
@@ -1052,6 +1098,11 @@ export async function leaveRoom(this: ClubboxApp, options: { silent?: boolean; e
     if (plan.action === 'end_then_local' && channel) {
       try {
         await clubhouseClient.endChannel(this.channelApiId(channel));
+        // The end_channel echo may already have released this room.
+        if (releasedElsewhere()) {
+          await leaveFlights.get(this);
+          return;
+        }
         await this.releaseRoomLocally({ skipServer: true });
         this.afterRoomExit(hadRoom, options.silent === true, true);
         return;
@@ -1063,6 +1114,10 @@ export async function leaveRoom(this: ClubboxApp, options: { silent?: boolean; e
       this.showToast(t('availableInClubhouseApp'), '📱');
     }
 
+    if (releasedElsewhere()) {
+      await leaveFlights.get(this);
+      return;
+    }
     // Always best-effort leave_channel (never skipServer on Leave quietly).
     await this.releaseRoomLocally();
     this.afterRoomExit(hadRoom, options.silent === true, false);

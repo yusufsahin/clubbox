@@ -55,6 +55,8 @@ export class PubNubRoomSource implements RoomUpdateSource {
       client: clubhouseClient,
       hub: this.hub,
       myUserId,
+      // roomCtl owns the chat fallback; it honours the hidden-window pause.
+      pollChat: false,
       callbacks: {
         onChannelUpdate: (detail) => {
           this.channelSnapshot = detail;
