@@ -45,70 +45,52 @@ test('subscribe uses the signed-in user id even if the coordinator started at 0'
   coordinator.stop();
 });
 
-test('PubNub auth recovery keeps the room token and does not switch to the me token', async () => {
-  const { transport, hub, coordinator } = harness({ userId: 42, myUserId: 42 });
-  transport.setFixture('me', {
-    success: true,
-    user_profile: { user_id: 42, name: 'Me', username: 'me', photo_url: null },
-    pubnub_token: 'account_pubnub_token',
-    pubnub_origin: 'clubhouse.pubnubapi.com',
-  });
-  transport.setFixture('join_channel', {
-    success: true,
-    channel: 'abc123',
-    topic: 'Test',
-    token: 'agora_rtc_token_fixture',
-    pubnub_token: 'fresh_room_pubnub_token',
-    pubnub_origin: 'clubhouse.pubnubapi.com',
-    users: [{ user_id: 42, name: 'Me', username: 'me', is_speaker: false }],
-    num_speakers: 0,
-    num_all: 1,
-  });
-  await coordinator.enter(room('room_pubnub_token'));
-  hub.simulateAuthFailureOnce();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const last = hub.getLastSubscribe();
-  assert.equal(last?.token, 'fresh_room_pubnub_token');
-  assert.notEqual(last?.token, 'account_pubnub_token');
-  coordinator.stop();
-});
-
-test('PubNub auth recovery applies the rejoined invite flag', async () => {
-  const transport = new FakeTransport();
-  const hub = new FakePubNub();
-  const client = new ClubhouseApiClient({
-    useSandbox: false,
-    webSession: true,
-    userId: 42,
-    transport,
-  });
+test('a PubNub auth failure never calls join_channel, which would kick the Agora session', async () => {
+  const { transport, hub, client } = harness({ userId: 42, myUserId: 42 });
+  const messages: string[] = [];
   const coordinator = new RealtimeRoomCoordinator({
     client,
     hub,
     myUserId: 42,
-  });
-  transport.setFixture('join_channel', {
-    success: true,
-    channel: 'abc123',
-    topic: 'Test',
-    token: 'agora_rtc_token_fixture',
-    pubnub_token: 'fresh_room_pubnub_token',
-    pubnub_origin: 'clubhouse.pubnubapi.com',
-    users: [{
-      user_id: 42,
-      name: 'Me',
-      username: 'me',
-      is_speaker: false,
-      is_invited_as_speaker: true,
-    }],
-    num_speakers: 0,
-    num_all: 1,
+    callbacks: { onUiMessage: (message) => messages.push(message) },
   });
   await coordinator.enter(room('room_pubnub_token'));
   hub.simulateAuthFailureOnce();
+  hub.simulateAuthFailureOnce();
   await new Promise((resolve) => setTimeout(resolve, 20));
-  const mine = coordinator.channel?.users.find((user) => user.user_id === 42);
-  assert.equal(mine?.is_invited_to_speak, true);
+  assert.equal(transport.requestsNamed('join_channel').length, 0);
+  assert.equal(hub.getLastSubscribe()?.token, 'room_pubnub_token');
+  assert.deepEqual(messages, ['realtime-auth-refresh']);
   coordinator.stop();
 });
 
+test('a PubNub auth failure retries once with a newer room token from become_speaker', async () => {
+  const { transport, hub, coordinator } = harness({ userId: 42, myUserId: 42 });
+  await coordinator.enter(room('room_pubnub_token'));
+  coordinator.rememberToken('speaker_pubnub_token');
+  assert.equal(hub.getLastSubscribe()?.token, 'room_pubnub_token', 'a working subscription is kept');
+  hub.simulateAuthFailureOnce();
+  assert.equal(hub.getLastSubscribe()?.token, 'speaker_pubnub_token');
+  hub.simulateAuthFailureOnce();
+  assert.equal(hub.subscriptions.length, 2);
+  assert.equal(transport.requestsNamed('join_channel').length, 0);
+  coordinator.stop();
+});
+
+test('a repeated join_channel event for me keeps my role', async () => {
+  const { hub, coordinator } = harness({ userId: 42, myUserId: 42 });
+  const detail = room();
+  detail.users[0].is_speaker = true;
+  await coordinator.enter(detail);
+  hub.emit({ action: 'join_channel', channel: 'abc123', user_profile: { user_id: 42, name: 'Me', is_speaker: false } });
+  assert.equal(coordinator.channel?.users[0].is_speaker, true);
+  coordinator.stop();
+});
+
+test('new_channel_message reaches the room chat', async () => {
+  const { hub, coordinator } = harness({ userId: 42, myUserId: 42 });
+  await coordinator.enter(room());
+  hub.emit({ action: 'new_channel_message', channel: 'abc123', message_id: 'm1', from_user_id: 7, from_name: 'Ali', message: 'hi' });
+  assert.deepEqual(coordinator.chatMessages.map((m) => [m.id, m.message]), [['m1', 'hi']]);
+  coordinator.stop();
+});

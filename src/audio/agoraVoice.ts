@@ -41,6 +41,8 @@ import type { AIDenoiserExtension, IAIDenoiserProcessor } from 'agora-extension-
 export interface AgoraJoinOptions {
   isSpeaker: boolean;
   isMusicMode: boolean;
+  /** Publish with the mic state the caller already chose instead of clearing mute. */
+  keepMute?: boolean;
 }
 
 export type RemoteMuteReport = { uid: string | number; muted: boolean };
@@ -87,6 +89,8 @@ export class AgoraVoiceEngine {
   private onSpeakingChangeCallbacks: ((changes: Array<{ uid: string; speaking: boolean }>) => void)[] = [];
   private onRemoteMuteCallbacks: ((report: RemoteMuteReport) => void)[] = [];
   private joinedUid: number | null = null;
+  private liveRemoteUids = new Set<string>();
+  private publishing: Promise<void> | null = null;
   private speakingTimer: ReturnType<typeof setInterval> | null = null;
   private speakingHold = new Map<string, SpeakingHoldState>();
   private speakingFlags = new Map<string, boolean>();
@@ -413,6 +417,7 @@ export class AgoraVoiceEngine {
       });
 
       this.client.on('user-left', (user: IAgoraRTCRemoteUser) => {
+        if (this.liveRemoteUids.has(String(user.uid))) this.emitRemoteMute(user.uid, true);
         audioEngine.removeRemoteTrack(user.uid);
       });
 
@@ -531,7 +536,7 @@ export class AgoraVoiceEngine {
   private collectSpeakingLevels(): Map<string, number> {
     const levels = new Map<string, number>();
     const local = this.processedVoiceTrack ?? this.localAudioTrack;
-    if (local && this.isSpeaker && this.joinedUid != null) {
+    if (local && this.isSpeaker && this.joinedUid != null && !audioEngine.getIsMuted()) {
       try {
         levels.set(String(this.joinedUid), local.getVolumeLevel());
       } catch {
@@ -551,6 +556,7 @@ export class AgoraVoiceEngine {
     }
     // Fallback: uids reported by volume-indicator but missing a live getVolumeLevel.
     for (const [uid, level] of this.volumeFallback) {
+      if (uid === String(this.joinedUid) && audioEngine.getIsMuted()) continue;
       if (!levels.has(uid)) levels.set(uid, level);
     }
     return levels;
@@ -622,7 +628,7 @@ export class AgoraVoiceEngine {
 
       if (options.isSpeaker) {
         try {
-          await this.publishBroadcast(options.isMusicMode);
+          await this.publishBroadcast(options.isMusicMode, { alreadyLive: options.keepMute === true });
         } catch (publishErr) {
           // Stay joined so the host can still hear the room; mic can retry on unmute.
           console.warn('[AgoraRTC] Host join ok but publish failed:', this.formatAgoraError(publishErr));
@@ -665,9 +671,9 @@ export class AgoraVoiceEngine {
   /** Ensure mic is open and published (unmute / retry). */
   public async ensurePublished(isMusicMode: boolean): Promise<boolean> {
     if (!this.client || !this.isJoined || !this.isSpeaker) return false;
-    if (this.localAudioTrack) return true;
+    if (this.localAudioTrack && !this.publishing) return true;
     try {
-      await this.publishBroadcast(isMusicMode);
+      await this.publishBroadcast(isMusicMode, { alreadyLive: true });
       return true;
     } catch (err) {
       console.warn('[AgoraRTC] ensurePublished failed:', this.formatAgoraError(err));
@@ -693,12 +699,12 @@ export class AgoraVoiceEngine {
     }
   }
 
-  public async promoteToSpeaker(): Promise<boolean> {
+  public async promoteToSpeaker(options: { keepMute?: boolean } = {}): Promise<boolean> {
     if (!this.client || !this.isJoined) return false;
     try {
       await this.client.setClientRole('host');
       this.isSpeaker = true;
-      await this.publishBroadcast(audioEngine.getIsMusicMode());
+      await this.publishBroadcast(audioEngine.getIsMusicMode(), { alreadyLive: options.keepMute === true });
       return true;
     } catch (err) {
       console.warn('[AgoraRTC] Promote to speaker failed:', err);
@@ -720,7 +726,16 @@ export class AgoraVoiceEngine {
     await this.syncVoiceEffectPublish();
   }
 
-  private async publishBroadcast(isMusicMode: boolean, opts: { alreadyLive?: boolean } = {}): Promise<void> {
+  /** One mic publish at a time; a second caller shares the one in flight. */
+  private publishBroadcast(isMusicMode: boolean, opts: { alreadyLive?: boolean } = {}): Promise<void> {
+    if (this.publishing) return this.publishing;
+    this.publishing = this.publishBroadcastExclusive(isMusicMode, opts).finally(() => {
+      this.publishing = null;
+    });
+    return this.publishing;
+  }
+
+  private async publishBroadcastExclusive(isMusicMode: boolean, opts: { alreadyLive?: boolean }): Promise<void> {
     if (!this.client) return;
     const AgoraRTC = await this.loadSdk();
 
@@ -760,15 +775,26 @@ export class AgoraVoiceEngine {
       this.activeMicDeviceId = 'default';
     }
 
-    await this.client.publish([this.localAudioTrack]);
+    const track = this.localAudioTrack;
+    // Mute before publishing (as the web client does) so no audio leaks while joining the stage.
+    const startMuted = audioEngine.getIsMuted();
+    if (startMuted) await this.setMuted(true);
+    try {
+      await this.client.publish([track]);
+    } catch (err) {
+      // A track that never reached the channel would make later unmutes silently do nothing.
+      track.close();
+      if (this.localAudioTrack === track) this.localAudioTrack = null;
+      throw err;
+    }
     // Feed Agora's live track into the local graph for VU / monitor (no second capture).
-    audioEngine.adoptMicrophoneTrack(this.localAudioTrack.getMediaStreamTrack());
-    const media = this.localAudioTrack.getMediaStreamTrack();
+    audioEngine.adoptMicrophoneTrack(track.getMediaStreamTrack());
+    const media = track.getMediaStreamTrack();
     audioEngine.onExternalSendLevel = (gain) => {
       this.setExtrasSendVolume(gain);
     };
-    if (keepMuted) {
-      await this.setMuted(true);
+    if (audioEngine.getIsMuted() !== startMuted) {
+      await this.setMuted(audioEngine.getIsMuted());
     }
     if (audioEngine.getExternalDeviceId()) {
       await this.ensureExtrasPublished();
@@ -1050,6 +1076,7 @@ export class AgoraVoiceEngine {
         encoderConfig: profile.encoderConfig,
       });
       await this.localAudioTrack.setEnabled(false);
+      if (audioEngine.getIsMuted()) await this.processedVoiceTrack.setMuted(true);
       await this.client.publish([this.processedVoiceTrack]);
       console.log('[AgoraRTC] published processed voice', effect, `ctx=${ctx.state}`);
       await this.syncAiNoiseProcessor();
@@ -1157,6 +1184,7 @@ export class AgoraVoiceEngine {
     // Drop adopted Agora mic from the local graph (track already closed above).
     audioEngine.stopMicrophone();
     audioEngine.clearRemoteTracks();
+    this.liveRemoteUids.clear();
 
     if (this.client && this.isJoined) {
       try {
@@ -1212,6 +1240,8 @@ export class AgoraVoiceEngine {
 
   private emitRemoteMute(uid: string | number, muted: boolean | null): void {
     if (muted == null) return;
+    if (muted) this.liveRemoteUids.delete(String(uid));
+    else this.liveRemoteUids.add(String(uid));
     const report: RemoteMuteReport = { uid, muted };
     this.onRemoteMuteCallbacks.forEach((cb) => cb(report));
   }
@@ -1392,6 +1422,11 @@ export class AgoraVoiceEngine {
       console.warn('[AgoraRTC] cloud proxy failed:', this.formatAgoraError(err));
       return false;
     }
+  }
+
+  /** Remote uids currently sending audio; null while not connected. */
+  public getLiveRemoteUids(): ReadonlySet<string> | null {
+    return this.isJoined ? this.liveRemoteUids : null;
   }
 
   public getIsJoined(): boolean {

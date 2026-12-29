@@ -19,6 +19,7 @@ export type PubNubRoomSourceOptions = {
   onReaction?: (emoji: string, targetName: string) => void;
   onReconnecting?: (reconnecting: boolean) => void;
   onRoomEnded?: () => void;
+  onMutedByModerator?: () => void;
   onUiMessage?: (message: string) => void;
 };
 
@@ -63,6 +64,7 @@ export class PubNubRoomSource implements RoomUpdateSource {
         onReaction: (emoji, target) => options.onReaction?.(emoji, target),
         onStatus: (reconnecting) => options.onReconnecting?.(reconnecting),
         onRoomEnded: () => options.onRoomEnded?.(),
+        onMutedByModerator: () => options.onMutedByModerator?.(),
         onUiMessage: (message) => options.onUiMessage?.(message),
       },
     });
@@ -75,6 +77,10 @@ export class PubNubRoomSource implements RoomUpdateSource {
 
   setToken(token: string | null | undefined): void {
     this.token = token ?? null;
+  }
+
+  rememberToken(token: string | null | undefined): void {
+    this.coordinator?.rememberToken(token);
   }
 
   setChatOpen(open: boolean): void {

@@ -8,6 +8,7 @@ export type RealtimeStageEvent =
   | 'speaker_removed'
   | 'moderator_added'
   | 'invite_to_speak'
+  | 'invite_withdrawn'
   | 'hand_lowered'
   | 'user_removed'
   | 'room_ended';
@@ -32,10 +33,11 @@ export type RealtimeUnknownEvent = {
 
 export type ParsedRealtimeEvent =
   | { kind: 'stage'; type: RealtimeStageEvent; userName: string; userId?: number | null; profile?: Partial<CHUser> | null }
-  | { kind: 'ignored'; reason: 'other_channel' }
+  | { kind: 'ignored'; reason: 'other_channel' | 'empty_message' }
   | RealtimeChatEvent
   | RealtimeReactionEvent
   | RealtimeUnknownEvent
+  | { kind: 'muted_by_moderator' }
   | { kind: 'room_ended' };
 
 function readName(raw: Record<string, unknown>, fallback = 'Guest'): string {
@@ -69,6 +71,7 @@ const CLUBHOUSE_ACTIONS: Record<string, RealtimeStageEvent | 'room_ended'> = {
   remove_speaker: 'speaker_removed',
   make_moderator: 'moderator_added',
   invite_speaker: 'invite_to_speak',
+  uninvite_speaker: 'invite_withdrawn',
   end_channel: 'room_ended',
 };
 
@@ -93,14 +96,19 @@ export function parseRealtimeMessage(raw: Record<string, unknown>, currentChanne
   const type = normalizeRealtimeType(raw);
   const action = CLUBHOUSE_ACTIONS[type];
   if (action === 'room_ended') return { kind: 'room_ended' };
+  // Personal channel_user.* event: from_user_id is the moderator, the target is me.
+  if (type === 'mute_speaker') return { kind: 'muted_by_moderator' };
   if (action) {
     const profile = raw.user_profile && typeof raw.user_profile === 'object' ? (raw.user_profile as Partial<CHUser>) : null;
-    const userId = action === 'invite_to_speak' ? null : readUserId(raw);
+    const userId = action === 'invite_to_speak' || action === 'invite_withdrawn' ? null : readUserId(raw);
     return { kind: 'stage', type: action, userId, profile, userName: readName(raw) };
   }
   const keys = Object.keys(raw).sort();
 
-  if (type === 'channel_message') {
+  if (type === 'new_channel_message' && (typeof raw.message !== 'string' || !raw.message)) {
+    return { kind: 'ignored', reason: 'empty_message' };
+  }
+  if (type === 'channel_message' || type === 'new_channel_message') {
     const message: CHChatMessage = {
       id: String(raw.message_id ?? `msg-${Date.now()}`),
       user_id: Number(raw.from_user_id ?? 0),
@@ -213,8 +221,16 @@ export function applyStageEvent(users: CHUser[], event: Extract<ParsedRealtimeEv
       return upsert({ is_moderator: true, is_speaker: true, is_hand_raised: false });
     case 'invite_to_speak':
       return upsert({ is_invited_to_speak: true });
-    default:
+    case 'invite_withdrawn':
+      if (target) Object.assign(target, { is_invited_to_speak: false, is_speaker: false, is_moderator: false });
       return copy;
+    case 'room_ended':
+      return copy;
+    default: {
+      const unhandled: never = event.type;
+      void unhandled;
+      return copy;
+    }
   }
 }
 

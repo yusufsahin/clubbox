@@ -9,13 +9,15 @@ const {
   analyzeChunk,
   extractBuildId,
   parseBuildManifest,
+  productionConfigBlock,
   scrubBundleText,
 } = require('./bundleScan.cjs');
 const { outputHasLeak } = require('./redact.cjs');
 
 // Bump when extraction logic changes so an existing cache for the same Clubhouse build is re-analyzed.
 // 2: production config block (live Stripe key) instead of the first (dev) block for Agora/PubNub keys.
-const EXTRACTOR_VERSION = 2;
+// 3: production block found by its base URL (the 2026-12-24 bundle dropped the Stripe block).
+const EXTRACTOR_VERSION = 3;
 
 const PAGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_CHUNKS = 200;
@@ -258,12 +260,12 @@ function createBundleCrawler(options) {
 
     let lastRequestAt = 0;
     async function pacedGet(url, cacheFile) {
-      const wait = MIN_GAP_MS - (now() - lastRequestAt);
-      if (wait > 0) await sleepFn(wait);
-      lastRequestAt = now();
       if (cacheFile && fs.existsSync(cacheFile)) {
         return fs.readFileSync(cacheFile, 'utf8');
       }
+      const wait = MIN_GAP_MS - (now() - lastRequestAt);
+      if (wait > 0) await sleepFn(wait);
+      lastRequestAt = now();
       const text = await fetchText(url);
       if (cacheFile) fs.writeFileSync(cacheFile, text);
       return text;
@@ -344,8 +346,42 @@ function createBundleCrawler(options) {
   return { crawl, cachedBuildId, discoveryReport, promoteRoutesWithBodies, DISCOVERY_NAMES };
 }
 
+/**
+ * Re-extract the production keys from already cached chunks, without network, so an install
+ * that stored dev keys works on the first room join after an upgrade.
+ */
+function repairStaleRealtimeConfig(userDataPath) {
+  const cacheRoot = path.join(userDataPath, 'bundle-cache');
+  const metaPath = path.join(cacheRoot, 'meta.json');
+  const meta = readJson(metaPath, {});
+  if (!meta.buildId || !meta.complete || meta.extractorVersion === EXTRACTOR_VERSION) return false;
+  if (!/^[A-Za-z0-9_-]+$/.test(String(meta.buildId))) return false;
+  const dir = path.join(cacheRoot, meta.buildId);
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      const body = fs.readFileSync(path.join(dir, name), 'utf8');
+      if (!body.includes('sub-c-')) continue;
+      const production = productionConfigBlock(body);
+      if (!production) continue;
+      const configPath = path.join(userDataPath, 'realtime-config.json');
+      writeJsonChecked(configPath, {
+        ...readJson(configPath, {}),
+        agoraAppId: production.agora,
+        pubnubPublishKey: production.publish,
+        pubnubSubscribeKey: production.subscribe,
+      });
+      writeJsonChecked(metaPath, { ...meta, extractorVersion: EXTRACTOR_VERSION });
+      return true;
+    }
+  } catch (err) {
+    console.warn('[Clubbox] realtime config repair failed:', err instanceof Error ? err.message : err);
+  }
+  return false;
+}
+
 module.exports = {
   createBundleCrawler,
+  repairStaleRealtimeConfig,
   discoveryReport,
   mergeScripts,
   promoteRoutesWithBodies,

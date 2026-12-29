@@ -200,6 +200,13 @@ interface ApiAck {
   error_message?: string;
 }
 
+/** become_speaker issues a new Agora token; the listener token is revoked seconds later. */
+interface BecomeSpeakerResult extends ApiAck {
+  token?: string;
+  pubnub_token?: string;
+  should_join_muted?: boolean;
+}
+
 function writeConfig(config: ClubhouseConfig): void {
   writeStorage(CONFIG_KEY, JSON.stringify(config));
 }
@@ -1261,7 +1268,7 @@ export class ClubhouseApiClient {
     return this.call('gif_reaction', { channel: channelId, giphy_id: giphyId });
   }
 
-  public async becomeSpeaker(channelId: string): Promise<ApiAck> {
+  public async becomeSpeaker(channelId: string): Promise<BecomeSpeakerResult> {
     return this.call('become_speaker', { channel: channelId });
   }
 

@@ -60,12 +60,21 @@ Payloads carry `action` and `channel` (ignore messages whose `channel` is anothe
 | `remove_speaker` | `user_id` | to audience (drops moderator) |
 | `make_moderator` | `user_id` | moderator (on stage) |
 | `invite_speaker` | `from_user_id`, `from_name` (inviter) | invite **me** |
+| `uninvite_speaker` | personal channel | withdraw my invite and move me to the audience |
+| `mute_speaker` | `from_user_id`, `from_name` (moderator) | mute **my** microphone |
+| `new_channel_message` | `from_user_id`, `from_name` | append to room chat |
 | `end_channel` | — | room ended |
 
-Mute and "speaking" state come from Agora (remote audio mute / volume), not PubNub.
-The mobile app's action list also names `make_channel_public`, `make_channel_social`, `change_handraise_settings`, `uninvite_speaker`, `reject_speaker_invite`, `accept_speaker_invite`, `mute_speaker` and others; their payloads are unknown and are logged to API Health as unknown types until seen live.
+Remote mute and "speaking" state come from Agora (remote audio mute / volume), not PubNub. `join_channel` has no mute field, so a remote speaker without live Agora audio is shown muted; my own badge follows the local mic.
+The mobile app's action list also names `make_channel_public`, `make_channel_social`, `change_handraise_settings`, `reject_speaker_invite`, `accept_speaker_invite` and others; their payloads are unknown and are logged to API Health as unknown types until seen live.
 
-The production PubNub keys and Agora app id are the config block with a live Stripe key in the bundle; clubhouse-py's constants (`AGORA_KEY`, `PUBNUB_*_KEY`) match that block.
+The production PubNub keys and Agora app id are in the bundle config block whose `clubhouse.baseUrl` is `https://www.clubhouse.com` (older bundles also had a live Stripe key there); clubhouse-py's constants (`AGORA_KEY`, `PUBNUB_*_KEY`) match that block.
+
+## Agora session rules (observed live, 2026-12)
+
+- Calling `join_channel` again while connected makes Agora disconnect with `UID_BANNED`. Clubbox therefore never uses it to refresh the room or the PubNub token. When a fresh Agora token is required (expiry, resume) it leaves Agora first and then rejoins.
+- `become_speaker` returns a new `token` (and `pubnub_token`). The old Agora session is kicked about 5 s later, so Clubbox rejoins Agora with the new token, as the web client does.
+- The web client lets a listener press Unmute, which calls `become_speaker`, when invited or when hand raising is off.
 
 ## Seen live, not handled
 

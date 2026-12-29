@@ -135,41 +135,15 @@ export function liveUpdatesUnavailable(this: ClubboxApp) : boolean {
     });
   }
 
-export async function refreshJoinSnapshot(this: ClubboxApp): Promise<void> {
-    if (!this.currentChannel || this.joinInFlight) return;
-    if (clubhouseClient.supports('get_channel')) return;
-    if (!clubhouseClient.supports('join_channel')) return;
-    const generation = this.roomSession.generation;
-    const channelId = this.channelApiId(this.currentChannel);
-    try {
-      const joined = await clubhouseClient.joinChannel(channelId);
-      if (!this.roomSession.inRoom || this.roomSession.generation !== generation || !this.currentChannel) {
-        return;
-      }
-      if (this.channelApiId(this.currentChannel) !== channelId) return;
-      this.applyRoomUpdate(joined);
-      if (typeof joined.token === 'string' && joined.token) this.currentChannel.token = joined.token;
-      if (typeof joined.pubnub_token === 'string' && joined.pubnub_token) {
-        const tokenChanged = joined.pubnub_token !== this.currentChannel.pubnub_token;
-        this.currentChannel.pubnub_token = joined.pubnub_token;
-        this.pubnubSource.setToken(joined.pubnub_token);
-        this.pubnubSource.setChannel(this.currentChannel);
-        if (tokenChanged) await this.pubnubSource.resubscribe();
-      }
-    } catch {
-      // Keep the last room snapshot when join_channel is rate-limited.
-    }
-  }
-
 export async function refreshCurrentRoom(this: ClubboxApp) : Promise<void> {
     if (!this.currentChannel) return;
-    // Web has no get_channel (G-03). join_channel is the documented room snapshot.
+    // Web has no get_channel (G-03). PubNub is the room source; resubscribe pulls the latest stream.
+    // Never re-read it through join_channel: that makes Agora kick this session (UID_BANNED).
     if (clubhouseClient.supports('get_channel')) {
       const detail = await clubhouseClient.getChannel(this.channelApiId(this.currentChannel));
       this.applyRoomUpdate(detail);
       return;
     }
-    await this.refreshJoinSnapshot();
     await this.pubnubSource.resubscribe();
     if (this.currentTab === 'stage') this.renderStage();
   }
@@ -459,7 +433,6 @@ export function wireHallwayCtl(proto: ClubboxApp): void {
   proto.loadMoreChannels = loadMoreChannels;
   proto.refreshExplore = refreshExplore;
   proto.liveUpdatesUnavailable = liveUpdatesUnavailable;
-  proto.refreshJoinSnapshot = refreshJoinSnapshot;
   proto.refreshCurrentRoom = refreshCurrentRoom;
   proto.hallwayNotices = hallwayNotices;
   proto.roomHousePhoto = roomHousePhoto;

@@ -27,3 +27,19 @@ export function applyRemoteMute(users: CHUser[], uid: number | string, muted: bo
   });
   return changed ? next : users;
 }
+
+/**
+ * Mute badges as the web client draws them: mine follows the local mic, and a remote speaker
+ * without live Agora audio is muted (join_channel carries no mute state).
+ */
+export function stageMuteState(
+  users: CHUser[],
+  state: { meId: number | string | null | undefined; selfMuted: boolean; liveRemote: ReadonlySet<string> | null },
+): CHUser[] {
+  return users.map((user) => {
+    const id = String(user.user_id);
+    if (state.meId != null && id === String(state.meId)) return { ...user, is_muted: state.selfMuted };
+    if (!state.liveRemote) return user;
+    return { ...user, is_muted: !state.liveRemote.has(id) };
+  });
+}
