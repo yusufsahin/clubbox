@@ -57,7 +57,7 @@ Clubhouse app" unless Phase 29 proves otherwise.
 
 ### Last autonomous run (2026-12-29 #17)
 
-- Done: Phase 33 (33.1–33.12) on `fix/reliability-phase-33`, not pushed. Skipped in 33.2: a stale Agora leave closing the next room did not reproduce.
+- Done: Phase 33 (33.1–33.12) on `fix/reliability-phase-33`, not pushed. Skipped in 33.2: a stale Agora leave closing the next room did not reproduce. Not applied in 33.11: moving build output to `release/` (see 33.11 notes).
 - Tests: `npm test` green (unit 66 + 420, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; 37 e2e tests and the packaged smoke test. Latest gate results: `reports/release.json`.
 - Blocked: none. Waiting for the owner's LIVE-CHECK §6 (A1–A8) and §7 (R1–R7). Live clips stay off (G-29). CI has not run. Parked: 28 / 30 / 23.5 / ST-9.
 - Questions for the owner: Q-33.5; earlier Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
@@ -1421,5 +1421,5 @@ Stage C
 - Remaining, all dev-only and not shipped in the app:
   - `tar` 7.x (high) under electron-builder 26 / node-gyp. The fix is tar 8, a major bump outside their range. It only unpacks build tooling.
   - `minimatch` and `semver` (moderate) under electron-builder and @cucumber/cucumber. npm's only offers are downgrades to electron-builder 25 and cucumber 7.
-- Build output moved to `release/`. The old `../clubdeck-app/release` folder was left in place.
+- Build output stays in `../clubdeck-app/release`. `release/` inside the repo was tried, but Cursor keeps the `.asar` files there open and the next packaging run fails with EBUSY.
 - `npm run release:check` writes `reports/release.json`. `.github/workflows/ci.yml` has not run yet because nothing was pushed.

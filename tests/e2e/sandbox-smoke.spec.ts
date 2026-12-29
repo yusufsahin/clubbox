@@ -190,7 +190,7 @@ test('sandbox studio path: join, hand, pad, chat, leave, messages, theme', async
 });
 
 function packagedPaths(): { exe: string; asar: string } {
-  const release = path.join(process.cwd(), 'release');
+  const release = path.join(process.cwd(), '../clubdeck-app/release');
   if (process.platform === 'darwin') {
     const contents = path.join(release, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Clubbox.app', 'Contents');
     return { exe: path.join(contents, 'MacOS', 'Clubbox'), asar: path.join(contents, 'Resources', 'app.asar') };
