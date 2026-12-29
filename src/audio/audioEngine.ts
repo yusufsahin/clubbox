@@ -417,13 +417,18 @@ export class AudioEngine {
   /** Processed mic (voice effect applied) for Agora custom-track publish. */
   public getProcessedVoiceTrack(): MediaStreamTrack | null {
     this.initContextIfNeeded();
-    if (!this.voiceDest && this.ctx) {
+    if (!this.voiceDestIsLive() && this.ctx) {
       this.voiceDest = this.ctx.createMediaStreamDestination();
       if (this.micGain) this.wireMicEffects();
     }
     const track = this.voiceDest?.stream.getAudioTracks()[0] ?? null;
     if (track && !track.enabled) track.enabled = true;
     return track;
+  }
+
+  /** The SDK stops this track when it closes the custom track built on it. */
+  private voiceDestIsLive(): boolean {
+    return this.voiceDest?.stream.getAudioTracks().some((track) => track.readyState === 'live') ?? false;
   }
 
   /** Raw getUserMedia mic track for Agora publish (clone before handing to SDK). */
@@ -676,7 +681,7 @@ export class AudioEngine {
     this.broadcastEffect.output.connect(this.analyser);
     this.broadcastEffect.output.connect(this.broadcastDest);
     this.broadcastEffect.output.connect(this.recordMix);
-    if (!this.voiceDest) this.voiceDest = this.ctx.createMediaStreamDestination();
+    if (!this.voiceDest || !this.voiceDestIsLive()) this.voiceDest = this.ctx.createMediaStreamDestination();
     this.broadcastEffect.output.connect(this.voiceDest);
 
     this.micGain.connect(this.monitorEffect.input);

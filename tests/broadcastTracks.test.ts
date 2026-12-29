@@ -341,3 +341,123 @@ test('32.3 moving output onto the default device stops system audio', async () =
   assert.equal(audioEngine.isExternalActive(), false);
   assert.deepEqual(ui.messages(), [t('externalSystemAudioEchoGuard')]);
 });
+
+// --- 32.4 ---
+
+const processed = () => voice.processedVoiceTrack as FakeAgoraTrack | null;
+
+async function applyEffect(effect: 'none' | 'radio' | 'echo') {
+  audioEngine.restoreAppliedVoiceEffect(effect);
+  await agoraVoice.syncVoiceEffectPublish();
+}
+
+async function advance(ms: number) {
+  for (let left = ms; left > 0; left -= 500) {
+    mock.timers.tick(500);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test('32.4 the raw mic is unpublished but keeps capturing for the effect', async () => {
+  const mic = await joinAsSpeaker();
+  await applyEffect('radio');
+  const fx = processed()!;
+  assert.deepEqual(sdk.live(), [fx]);
+  assert.equal(mic.enabled, true);
+  assert.equal(mic.closed, false);
+  assert.equal(mic.origin.readyState, 'live');
+  assert.equal(reaches(engine.micSource, fx.origin.dest!), true);
+
+  await applyEffect('echo');
+  assert.deepEqual(sdk.live(), [fx], 'another effect reuses the processed track');
+
+  await applyEffect('none');
+  assert.deepEqual(sdk.live(), [mic]);
+  assert.equal(fx.closed, true);
+});
+
+test('32.4 mute is kept in both directions', async () => {
+  const mic = await joinAsSpeaker();
+  audioEngine.setMuted(true);
+  await agoraVoice.setMuted(true);
+  await applyEffect('radio');
+  assert.equal(processed()!.muted, true);
+  audioEngine.setMuted(false);
+  await agoraVoice.setMuted(false);
+  assert.equal(processed()!.muted, false);
+  assert.equal(mic.muted, false);
+  audioEngine.setMuted(true);
+  await agoraVoice.setMuted(true);
+  await applyEffect('none');
+  assert.deepEqual(sdk.live(), [mic]);
+  assert.equal(mic.muted, true);
+});
+
+test('32.4 a failed processed publish restores the raw mic', async () => {
+  const mic = await joinAsSpeaker();
+  audioEngine.setMuted(true);
+  sdk.beforePublish = (track) => { if (track.kind === 'custom') throw new Error('nope'); };
+  await applyEffect('radio');
+  assert.equal(processed(), null);
+  assert.deepEqual(sdk.live(), [mic]);
+  assert.equal(mic.muted, true);
+  assert.equal(sdk.tracks[1].closed, true);
+});
+
+test('32.4 a saved effect is applied on join and survives republish', async () => {
+  audioEngine.restoreAppliedVoiceEffect('radio');
+  await joinAsSpeaker();
+  assert.deepEqual(sdk.live(), [processed()]);
+  await agoraVoice.republish(true);
+  assert.deepEqual(sdk.live(), [processed()]);
+});
+
+test('32.4 an ended voice destination is rebuilt', async () => {
+  await joinAsSpeaker();
+  await applyEffect('radio');
+  const first = processed()!.origin;
+  await applyEffect('none');
+  assert.equal(first.readyState, 'ended');
+  await applyEffect('radio');
+  const second = processed()!.origin;
+  assert.equal(second.readyState, 'live');
+  assert.equal(reaches(engine.micSource, second.dest!), true);
+});
+
+test('32.4 silence and mute never fail the measurement', async () => {
+  const mic = await joinAsSpeaker();
+  mock.timers.enable({ apis: ['setInterval'] });
+  mic.level = 0.3;
+  await applyEffect('radio');
+  await advance(20_000);
+  mic.level = 0.8;
+  audioEngine.setMuted(true);
+  await agoraVoice.setMuted(true);
+  await advance(20_000);
+  assert.ok(processed());
+  assert.equal(voice.customTrackSends, null);
+});
+
+test('32.4 a processed track that sends is confirmed', async () => {
+  const mic = await joinAsSpeaker();
+  mock.timers.enable({ apis: ['setInterval'] });
+  mic.level = 0.8;
+  await applyEffect('radio');
+  processed()!.level = 0.8;
+  processed()!.stats = { sendBitrate: 32000, sendVolumeLevel: 8000 };
+  await advance(3000);
+  assert.equal(agoraVoice.getCustomTrackSends(), true);
+  assert.deepEqual(sdk.live(), [processed()]);
+});
+
+test('32.4 a processed track that sends nothing falls back to raw', async () => {
+  const mic = await joinAsSpeaker();
+  mock.timers.enable({ apis: ['setInterval'] });
+  mic.level = 0.8;
+  await applyEffect('radio');
+  await advance(10_000);
+  assert.equal(voice.customTrackSends, false);
+  assert.deepEqual(sdk.live(), [mic]);
+  await applyEffect('echo');
+  assert.deepEqual(sdk.live(), [mic]);
+});

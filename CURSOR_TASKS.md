@@ -11,7 +11,7 @@ Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. 
 - [x] 32.1 — microphone reliability
 - [x] 32.2 — separate external and pad tracks
 - [x] 32.3 — Windows system audio
-- [ ] 32.4 — voice effects
+- [x] 32.4 — voice effects
 - [ ] 32.5 — music setup wizard
 - [ ] 32.6 — persistence and upload
 - [ ] 32.7 — live check steps, then **STOP** (owner runs them)

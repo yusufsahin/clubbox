@@ -53,16 +53,41 @@ export function extrasCaptureModeFor(input: {
 /**
  * Whether the published voice should be the raw SDK mic or a processed custom track (G-20).
  * When custom tracks do not send (G-21 false), always stay on the raw mic.
+ * null (not measured) tries the processed track so it can be measured.
  */
 export function voicePublishPlan(input: {
   effect: string;
   musicMode: boolean;
-  customTrackSends: boolean;
+  customTrackSends: boolean | null;
 }): 'raw-mic' | 'processed-custom' {
   void input.musicMode;
-  if (!input.customTrackSends) return 'raw-mic';
+  if (input.customTrackSends === false) return 'raw-mic';
   if (!input.effect || input.effect === 'none') return 'raw-mic';
   return 'processed-custom';
+}
+
+export const VOICE_PROBE_SAMPLE_MS = 500;
+/** SDK getVolumeLevel is (dBFS + 100) / 100; Agora calls > 0.6 speaking. */
+export const VOICE_PROBE_SPEAKING_LEVEL = 0.6;
+/** 4 s of speech without a send signal. SDK bitrate lags about 2 s. */
+export const VOICE_PROBE_MAX_SAMPLES = 8;
+
+export type VoiceProbe = { misses: number; verdict: boolean | null };
+
+/** Judge one sample of the processed track. Only unmuted speech counts. */
+export function stepVoiceProbe(probe: VoiceProbe, sample: {
+  muted: boolean;
+  micLevel: number;
+  processedLevel: number;
+  sendBitrate: number;
+  sendVolumeLevel: number;
+}): VoiceProbe {
+  if (probe.verdict !== null || sample.muted || sample.micLevel <= VOICE_PROBE_SPEAKING_LEVEL) return probe;
+  if (sample.sendBitrate > 0 && sample.sendVolumeLevel > 0 && sample.processedLevel > 0) {
+    return { misses: probe.misses, verdict: true };
+  }
+  const misses = probe.misses + 1;
+  return { misses, verdict: misses >= VOICE_PROBE_MAX_SAMPLES ? false : null };
 }
 
 export type AgoraCaptureProfile = {

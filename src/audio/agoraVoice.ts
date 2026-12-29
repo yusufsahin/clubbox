@@ -19,8 +19,11 @@ import {
   padsTrackAllowed,
   sendLevelChanges,
   sendLevelFor,
+  stepVoiceProbe,
+  VOICE_PROBE_SAMPLE_MS,
   voicePublishPlan,
   type SendLevel,
+  type VoiceProbe,
 } from './agoraPublishPlan';
 import { SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
 import { AGORA_APP_ID_FALLBACK, clubhouseClient } from '../api/client';
@@ -119,6 +122,7 @@ export class AgoraVoiceEngine {
   private extrasSendingSeenAt = 0;
   private padsIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private processedVoiceTrack: ILocalAudioTrack | null = null;
+  private voiceProbeTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private cloudProxyEnabled = false;
@@ -232,7 +236,6 @@ export class AgoraVoiceEngine {
         this.onMicLostCallbacks.forEach((cb) => cb());
         return;
       }
-      await this.syncVoiceEffectExclusive();
       void this.reportDefaultMic();
     });
   }
@@ -344,6 +347,11 @@ export class AgoraVoiceEngine {
   /** True once getSendStats has seen extras bitrate+volume > 0 (G-21). */
   public getCustomTrackSends(): boolean {
     return this.customTrackSends === true;
+  }
+
+  /** True once custom tracks were measured sending nothing. */
+  public customTracksFailed(): boolean {
+    return this.customTrackSends === false;
   }
 
   /** Connection status: extras sent within the last 3 s. */
@@ -896,7 +904,6 @@ export class AgoraVoiceEngine {
     // A playing pad keeps its track across the profile change.
     await this.unpublishLocal({ keepPads: true });
     await this.publishBroadcastExclusive(isMusicMode, { alreadyLive: true });
-    await this.syncVoiceEffectExclusive();
   }
 
   private async publishBroadcastExclusive(isMusicMode: boolean, opts: { alreadyLive?: boolean }): Promise<void> {
@@ -973,6 +980,7 @@ export class AgoraVoiceEngine {
       `AEC=${micProfile.AEC}`,
       `external=${this.externalTrack ? 'yes' : 'no'}`,
     );
+    await this.syncVoiceEffectExclusive();
     await this.syncAiNoiseProcessor();
   }
 
@@ -1239,56 +1247,118 @@ export class AgoraVoiceEngine {
   }
 
   private async syncVoiceEffectExclusive(): Promise<void> {
-    if (!this.client || !this.isJoined || !this.isSpeaker || !this.localAudioTrack) return;
+    const client = this.client;
+    const raw = this.localAudioTrack;
+    if (!client || !this.isJoined || !this.isSpeaker || !raw) return;
     const effect = audioEngine.getBroadcastEffect();
     const plan = voicePublishPlan({
       effect,
       musicMode: audioEngine.getIsMusicMode(),
-      customTrackSends: this.customTrackSends === true,
+      customTrackSends: this.customTrackSends,
     });
     if (plan === 'raw-mic') {
-      if (this.processedVoiceTrack) {
-        await this.republishExclusive(audioEngine.getIsMusicMode());
-      }
+      if (this.processedVoiceTrack) await this.restoreRawVoice(client, raw);
       return;
     }
-    // processed-custom: effect chain → custom track; keep raw mic object muted for signalling.
+    // The effect chain feeds the same destination, so a published track just carries on.
+    if (this.processedVoiceTrack) return;
     try {
       const AgoraRTC = await this.loadSdk();
       const ctx = await audioEngine.ensureAudioContextRunning();
-      const processed = audioEngine.getProcessedVoiceTrack();
-      if (!processed || processed.readyState !== 'live') return;
-      if (this.processedVoiceTrack) {
-        try {
-          await this.client.unpublish([this.processedVoiceTrack]);
-        } catch {
-          // ignore
-        }
-        try {
-          this.processedVoiceTrack.stop();
-          this.processedVoiceTrack.close();
-        } catch {
-          // ignore
-        }
-        this.processedVoiceTrack = null;
-      }
-      const profile = agoraMicProfile(audioEngine.getIsMusicMode());
-      this.processedVoiceTrack = AgoraRTC.createCustomAudioTrack({
-        mediaStreamTrack: processed,
-        encoderConfig: profile.encoderConfig,
+      const media = audioEngine.getProcessedVoiceTrack();
+      if (!media || media.readyState !== 'live') return;
+      const track = AgoraRTC.createCustomAudioTrack({
+        mediaStreamTrack: media,
+        encoderConfig: agoraMicProfile(this.publishedMusicMode).encoderConfig,
       });
-      await this.localAudioTrack.setEnabled(false);
-      if (audioEngine.getIsMuted()) await this.processedVoiceTrack.setMuted(true);
-      await this.client.publish([this.processedVoiceTrack]);
+      this.processedVoiceTrack = track;
+      // setEnabled(false) would stop capture; unpublishing keeps the raw mic feeding the effect.
+      await client.unpublish([raw]);
+      await this.applyVoiceMute();
+      await client.publish([track]);
+      await this.applyVoiceMute();
       console.log('[AgoraRTC] published processed voice', effect, `ctx=${ctx.state}`);
+      if (this.customTrackSends === null) this.startVoiceProbe(raw, track);
       await this.syncAiNoiseProcessor();
     } catch (err) {
       console.warn('[AgoraRTC] processed voice publish failed:', this.formatAgoraError(err));
-      try {
-        await this.localAudioTrack.setEnabled(true);
-      } catch {
-        // ignore
+      await this.restoreRawVoice(client, raw);
+    }
+  }
+
+  private async applyVoiceMute(): Promise<void> {
+    const muted = audioEngine.getIsMuted();
+    for (const track of [this.processedVoiceTrack, this.localAudioTrack]) {
+      if (track && track.muted !== muted) await track.setMuted(muted);
+    }
+  }
+
+  private async restoreRawVoice(client: IAgoraRTCClient, raw: ILocalAudioTrack): Promise<void> {
+    const processed = this.processedVoiceTrack;
+    this.stopVoiceProbe();
+    this.processedVoiceTrack = null;
+    if (processed) await this.dropTrack(processed);
+    try {
+      await this.applyVoiceMute();
+      await client.publish([raw]);
+      await this.applyVoiceMute();
+    } catch (err) {
+      console.warn('[AgoraRTC] raw voice restore failed:', this.formatAgoraError(err));
+      // Drop the track so the next unmute publishes a fresh one.
+      await this.teardownDenoiserPipe();
+      this.localAudioTrack = null;
+      this.closeTrack(raw);
+      audioEngine.stopMicrophone();
+      audioEngine.setMuted(true);
+      this.onMicLostCallbacks.forEach((cb) => cb());
+      return;
+    }
+    await this.syncAiNoiseProcessor();
+  }
+
+  /** Measure whether the processed track sends, counting only unmuted speech. */
+  private startVoiceProbe(raw: ILocalAudioTrack, track: ILocalAudioTrack): void {
+    this.stopVoiceProbe();
+    let probe: VoiceProbe = { misses: 0, verdict: null };
+    this.voiceProbeTimer = setInterval(() => {
+      if (this.customTrackSends !== null) {
+        this.stopVoiceProbe();
+        return;
       }
+      let sendBitrate = 0;
+      let sendVolumeLevel = 0;
+      try {
+        // Raw SDK values: getSendStats fills a missing send level from the local level.
+        const stats = track.getStats() as { sendBitrate?: number; sendVolumeLevel?: number };
+        sendBitrate = Number(stats?.sendBitrate ?? 0);
+        sendVolumeLevel = Number(stats?.sendVolumeLevel ?? 0);
+      } catch {
+        // Counted as a miss while speaking.
+      }
+      probe = stepVoiceProbe(probe, {
+        muted: audioEngine.getIsMuted() || track.muted,
+        micLevel: this.trackLevel(raw),
+        processedLevel: this.trackLevel(track),
+        sendBitrate,
+        sendVolumeLevel,
+      });
+      if (probe.verdict === null) return;
+      this.stopVoiceProbe();
+      void this.logAgora('agora_voice_fx_stats', probe.verdict, 'stats', `bitrate=${sendBitrate};vol=${sendVolumeLevel}`);
+      if (probe.verdict) {
+        this.markCustomTrackSends({ sendBitrate, sendVolumeLevel });
+        return;
+      }
+      this.customTrackSends = false;
+      console.warn('[AgoraRTC] processed voice sends nothing — back to the raw mic');
+      void this.syncVoiceEffectPublish();
+    }, VOICE_PROBE_SAMPLE_MS);
+  }
+
+  private stopVoiceProbe(): void {
+    if (this.voiceProbeTimer) {
+      clearInterval(this.voiceProbeTimer);
+      this.voiceProbeTimer = null;
     }
   }
 
@@ -1337,6 +1407,7 @@ export class AgoraVoiceEngine {
   }
 
   private closeProcessedVoiceTrack(): void {
+    this.stopVoiceProbe();
     if (this.processedVoiceTrack) {
       this.closeTrack(this.processedVoiceTrack);
       this.processedVoiceTrack = null;
@@ -1428,7 +1499,7 @@ export class AgoraVoiceEngine {
     const track = this.processedVoiceTrack ?? this.localAudioTrack;
     if (!track) return;
     try {
-      // Mute the published voice track (raw or processed). Keep raw object for signalling.
+      // Mute the published voice track (raw or processed) and the raw capture behind it.
       await track.setMuted(muted);
       if (this.processedVoiceTrack && this.localAudioTrack) {
         try {
