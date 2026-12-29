@@ -114,3 +114,53 @@ test('a clip needs 5 seconds and survives a room update', async () => {
     child.kill();
   }
 });
+test('Ctrl+T adds a chapter through the in-app prompt', async () => {
+  const s = await open('dark');
+  try {
+    await enterRoom(s.page);
+    await startRecording(s.page);
+    const prompt = s.page.locator('#text-prompt');
+    await s.page.keyboard.press('Control+t');
+    await expect(prompt).toBeVisible();
+    await prompt.locator('[data-prompt="cancel"]').focus();
+    await s.page.keyboard.press('r');
+    await s.page.keyboard.press('Escape');
+    await expect(prompt).toHaveCount(0);
+    await expect(s.page.locator('#rec-banner')).toBeVisible();
+    await expect(s.page.locator('#record-btn')).toBeAttached();
+
+    await s.page.keyboard.press('Control+t');
+    await s.page.keyboard.type('Second topic');
+    await s.page.keyboard.press('Enter');
+    await expect(prompt).toHaveCount(0);
+    await s.page.keyboard.press('r');
+    const chapters = fs.readFileSync(await waitForFile(s.downloads, '.txt'), 'utf8');
+    expect(chapters).toContain('Second topic');
+  } finally {
+    await s.app.close();
+  }
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: the text prompt renames a conversation`, async () => {
+    const s = await open(theme);
+    try {
+      await s.page.locator('.nav-item[data-tab="messages"]').click();
+      const threads = s.page.locator('[data-action="open-conversation"]');
+      const rename = s.page.locator('[data-permission="rename"]');
+      await threads.first().waitFor();
+      for (let i = 0; i < await threads.count() && !(await rename.isVisible()); i++) {
+        await threads.nth(i).click();
+        await s.page.waitForTimeout(300);
+      }
+      await rename.click();
+      await expect(s.page.locator('#text-prompt-input')).toBeFocused();
+      await s.page.locator('#text-prompt-input').fill('Renamed chat');
+      await s.page.screenshot({ path: path.join(shotDir, `${theme}-text-prompt.png`), animations: 'disabled' });
+      await s.page.locator('[data-prompt="save"]').click();
+      await expect(s.page.locator('#app')).toContainText('Renamed chat');
+    } finally {
+      await s.app.close();
+    }
+  });
+}

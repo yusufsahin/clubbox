@@ -184,6 +184,7 @@ export const en = {
   leftRoomStillOpen: 'You left on this computer. Ending the room was not in a capture, so it may still be open on Clubhouse.',
   moderatorToolsUnverified: 'Delete a chat message stays off until a capture records the body. Mute all and end room need Experimental actions when their evidence is community.',
   cancel: 'Cancel',
+  promptSave: 'Save',
   goLive: 'Go live',
   roomType: 'Room type',
   roomTypePublic: 'Public',

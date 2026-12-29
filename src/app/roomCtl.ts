@@ -10,6 +10,7 @@ import { pendingSpeakerInvite } from '../api/speakerInvite.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { agoraVoice } from '../audio/agoraVoice.ts';
 import { clipEvidenceKeys } from '../audio/clipRules.ts';
+import { textPrompt } from '../ui/components/textPrompt.ts';
 import { AGORA_LEAVE_QUIT_CAP_MS, raceWithTimeout } from '../audio/agoraLifecycle.ts';
 import type { CHChannelDetail, CHChatMessage } from '../api/types.ts';
 import { t } from '../i18n/index.ts';
@@ -460,12 +461,14 @@ export async function setHandRaisePermission(this: ClubboxApp, mode: string): Pr
 export async function renameRoom(this: ClubboxApp): Promise<void> {
     if (!this.currentChannel || !this.isMeModerator()) return;
     if (!this.allowAction('set_channel_title')) return;
-    const next = window.prompt(t('renameRoomPrompt'), this.currentChannel.topic || '');
-    if (next == null) return;
+    const generation = this.roomSession.generation;
+    const next = await textPrompt({ title: t('renameRoomPrompt'), value: this.currentChannel.topic || '' });
+    if (next == null || !inRoomSession(this, generation) || !this.currentChannel || !this.isMeModerator()) return;
     const title = next.trim();
     if (!title || title === this.currentChannel.topic) return;
     try {
       await clubhouseClient.setChannelTitle(this.channelApiId(this.currentChannel), title);
+      if (!inRoomSession(this, generation) || !this.currentChannel) return;
       this.currentChannel = { ...this.currentChannel, topic: title };
       this.render();
       this.showToast(t('roomRenamed'), '✏️');

@@ -2763,6 +2763,32 @@ body {
   position: relative;
 }
 
+.text-prompt {
+  color: var(--text-main);
+  margin: auto;
+  max-width: 440px;
+}
+
+.text-prompt::backdrop {
+  background: var(--bg-overlay);
+  backdrop-filter: blur(8px);
+}
+
+.text-prompt .modal-title {
+  font-size: 17px;
+}
+
+.text-prompt .form-input {
+  width: 100%;
+}
+
+.text-prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
 .modal-content.create-modal-simple {
   max-height: calc(100vh - 48px);
   overflow-y: auto;

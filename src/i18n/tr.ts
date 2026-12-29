@@ -186,6 +186,7 @@ export const tr: Record<MessageKey, string> = {
   privacySocial: 'Sosyal (takip ettiklerin)',
   privacyPrivate: 'Kapalı (yalnızca davet)',
   cancel: 'Vazgeç',
+  promptSave: 'Kaydet',
   notNow: 'Şimdi değil',
   goLive: 'Canlıya geç',
   roomType: 'Oda türü',

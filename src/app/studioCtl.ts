@@ -6,6 +6,7 @@ import { adjustZoomPercent, readAppPrefs, writeAppPrefs, zoomFactorFromPercent }
 import { agoraVoice, type SystemAudioProblem } from '../audio/agoraVoice.ts';
 import { t } from '../i18n/index.ts';
 import { html } from '../ui/html.ts';
+import { cancelTextPrompt, isTextPromptOpen, textPrompt } from '../ui/components/textPrompt.ts';
 import { soundboardView } from '../ui/views/soundboard.ts';
 import { buildChapterFileContent, chapterFilename, type RecordingChapter } from '../studio/recordingChapters.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
@@ -33,7 +34,7 @@ export function setupHotkeys(this: ClubboxApp) {
       void this.assignShortcut(this.recordingShortcut, accelerator);
     }, true);
     window.addEventListener('keydown', (e) => {
-      if (this.recordingShortcut) return;
+      if (this.recordingShortcut || isTextPromptOpen()) return;
       const target = e.target as HTMLElement | null;
       if (target?.id === 'chat-input' && e.key === 'Enter') {
         e.preventDefault();
@@ -103,11 +104,7 @@ export function setupHotkeys(this: ClubboxApp) {
         this.showToast(t('soundsStopped'), '⏹');
       } else if ((e.key === 't' || e.key === 'T') && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        if (!audioEngine.getIsRecording()) return;
-        const title = window.prompt(t('chapterTitlePrompt'));
-        if (!title?.trim()) return;
-        const chapters = this.recordingChapters as RecordingChapter[];
-        chapters.push({ atSec: this.recordDurationSec, title: title.trim() });
+        void addChapter(this);
       } else if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         if (!this.currentChannel) return;
@@ -184,6 +181,17 @@ export function updateVuMeter(this: ClubboxApp, vol: number) {
     }
   }
 
+const CHAPTER_PROMPT = 'chapter';
+
+async function addChapter(app: ClubboxApp): Promise<void> {
+  if (!audioEngine.getIsRecording()) return;
+  const chapters = app.recordingChapters as RecordingChapter[];
+  const atSec = app.recordDurationSec;
+  const title = (await textPrompt({ title: t('chapterTitlePrompt'), owner: CHAPTER_PROMPT }))?.trim();
+  if (!title || !audioEngine.getIsRecording() || app.recordingChapters !== chapters) return;
+  chapters.push({ atSec, title });
+}
+
 export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolean, blobUrl?: string) {
     if (isRecording) {
       this.recordingChapters = [];
@@ -203,6 +211,7 @@ export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolea
       this.syncRecBanner();
       this.renderCockpit();
     } else {
+      cancelTextPrompt(CHAPTER_PROMPT);
       if (this.recordTimerInterval) {
         clearInterval(this.recordTimerInterval);
         this.recordTimerInterval = null;
