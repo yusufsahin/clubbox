@@ -11,6 +11,7 @@ export interface ProfileDrawerState {
   loading: boolean;
   showVolume: boolean;
   remoteVolume: number;
+  volumeSparesRecording?: boolean;
   requestedFollowingCount: number | null;
   placeLabel: string;
   /** In-room private chat composer (RL-9). */
@@ -101,7 +102,8 @@ export function paintPersonSheet(drawer: HTMLElement, state: ProfileDrawerState)
           ${state.showVolume ? html`
             <div class="form-group">
               <label class="form-label" for="profile-vol-slider">${t('speakerVolume')}</label>
-              <input type="range" id="profile-vol-slider" data-user-id="${profile.user_id}" min="0" max="1" step="0.05" value="${state.remoteVolume}" />
+              <input type="range" id="profile-vol-slider" data-user-id="${profile.user_id}" min="0" max="1" step="0.05" value="${state.remoteVolume}" ${state.volumeSparesRecording ? 'aria-describedby="profile-vol-note"' : ''} />
+              ${state.volumeSparesRecording ? html`<p class="list-note" id="profile-vol-note">${t('speakerVolumeNote')}</p>` : ''}
             </div>
           ` : ''}
           ${state.canInvite ? html`<button class="btn btn-secondary" type="button" data-action="profile-invite">${t('inviteToSpeak')}</button>` : ''}

@@ -485,18 +485,26 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = this.heardGain(key);
     source.connect(gain);
-    // Recording stays unpanned; local speakers may get spatial pan (RL-11).
-    gain.connect(this.recordMix!);
-    let panner: StereoPannerNode | null = null;
+    // Recording bypasses listening volume, room mute and spatial pan (RL-11).
+    source.connect(this.recordMix!);
+    const nodes: RemoteAudioNodes = { source, gain, panner: null };
+    this.wireListening(key, nodes);
+    this.remoteNodes.set(key, nodes);
+  }
+
+  private wireListening(key: string, nodes: RemoteAudioNodes): void {
+    const ctx = this.ctx!;
+    this.safeDisconnect(nodes.gain);
+    this.safeDisconnect(nodes.panner);
+    nodes.panner = null;
     if (this.spatialAudioEnabled && typeof ctx.createStereoPanner === 'function') {
-      panner = ctx.createStereoPanner();
-      panner.pan.value = panForUid(key);
-      gain.connect(panner);
-      panner.connect(this.masterGain!);
+      nodes.panner = ctx.createStereoPanner();
+      nodes.panner.pan.value = panForUid(key);
+      nodes.gain.connect(nodes.panner);
+      nodes.panner.connect(this.masterGain!);
     } else {
-      gain.connect(this.masterGain!);
+      nodes.gain.connect(this.masterGain!);
     }
-    this.remoteNodes.set(key, { source, gain, panner });
   }
 
   public removeRemoteTrack(uid: string | number): void {
@@ -728,13 +736,7 @@ export class AudioEngine {
   public setSpatialAudioEnabled(enabled: boolean): void {
     if (this.spatialAudioEnabled === enabled) return;
     this.spatialAudioEnabled = enabled;
-    const snapshot = [...this.remoteNodes.entries()].map(([uid, nodes]) => {
-      const tracks = nodes.source.mediaStream.getAudioTracks();
-      return { uid, track: tracks[0] };
-    });
-    for (const { uid, track } of snapshot) {
-      if (track) this.addRemoteTrack(uid, track);
-    }
+    for (const [uid, nodes] of this.remoteNodes) this.wireListening(uid, nodes);
   }
 
   public getSpatialAudioEnabled(): boolean {

@@ -535,6 +535,7 @@ export const en = {
   micLevel: 'Mic level',
   hearMyself: 'Hear myself',
   speakerVolume: 'Their volume',
+  speakerVolumeNote: 'Changes only what you hear. Recordings and clips keep the original level.',
   stopSounds: 'Stop all sounds',
   duckSounds: 'Duck',
   soundsStopped: 'Sounds stopped',

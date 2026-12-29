@@ -537,6 +537,7 @@ export const tr: Record<MessageKey, string> = {
   micLevel: 'Mikrofon seviyesi',
   hearMyself: 'Kendimi duy',
   speakerVolume: 'Onun sesi',
+  speakerVolumeNote: 'Yalnızca sizin duyduğunuzu değiştirir. Kayıtlar ve klipler özgün seviyede kalır.',
   stopSounds: 'Tüm sesleri durdur',
   duckSounds: 'Kıs',
   soundsStopped: 'Sesler durdu',

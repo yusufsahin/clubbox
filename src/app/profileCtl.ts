@@ -261,6 +261,7 @@ export function profileState(this: ClubboxApp, profile: CHUser): ProfileDrawerSt
     loading: this.profileLoading && profile.user_id === this.selectedProfile?.user_id,
     showVolume: !isSelf && !!this.currentChannel?.users.some((user) => user.user_id === profile.user_id),
     remoteVolume: audioEngine.getRemoteVolume(profile.user_id),
+    volumeSparesRecording: clubhouseClient.getConfig().allowLocalRecording === true,
     requestedFollowingCount: isSelf ? this.requestedFollowingCount : null,
     placeLabel: this.placeTitle(),
     canMessage: !isSelf && !!this.currentChannel,

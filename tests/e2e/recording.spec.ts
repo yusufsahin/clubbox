@@ -79,3 +79,17 @@ test('turning local recording off stops and keeps the recording', async () => {
     await s.app.close();
   }
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: speaker volume explains that recordings are unaffected`, async () => {
+    const s = await open(theme);
+    try {
+      await enterRoom(s.page);
+      await s.page.locator('.speaker-card').first().click();
+      await expect(s.page.locator('#profile-vol-note')).toContainText('original level');
+      await s.page.screenshot({ path: path.join(shotDir, `${theme}-speaker-volume-note.png`), animations: 'disabled' });
+    } finally {
+      await s.app.close();
+    }
+  });
+}
