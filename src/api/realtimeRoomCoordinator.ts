@@ -15,6 +15,7 @@ export type RealtimeRoomCallbacks = {
   onChatMessage?: (message: CHChatMessage) => void;
   onReaction?: (emoji: string, targetName: string) => void;
   onInvite?: () => void;
+  onMutedByModerator?: () => void;
   onRoomEnded?: () => void;
   onUnknown?: (type: string, keys: string[]) => void;
   onStatus?: (reconnecting: boolean) => void;
@@ -57,9 +58,8 @@ export class RealtimeRoomCoordinator {
   private pingTimer: number | null = null;
   private unsubMessage: (() => void) | null = null;
   private unsubStatus: (() => void) | null = null;
-  private lastAuthRefreshAt = 0;
+  private spareToken: string | null = null;
   private authRecoveryStopped = false;
-  private static readonly AUTH_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
   constructor(deps: RealtimeRoomCoordinatorDeps) {
     this.client = deps.client;
@@ -77,7 +77,7 @@ export class RealtimeRoomCoordinator {
     this.unsubMessage = this.hub.onMessage((message) => this.handleRaw(message));
     this.unsubStatus = this.hub.onStatus((status) => {
       if (status.reason === 'auth') {
-        void this.handleAuthFailure();
+        this.handleAuthFailure();
         this.syncChatPolling();
         return;
       }
@@ -98,6 +98,7 @@ export class RealtimeRoomCoordinator {
     this.channel = detail;
     this.chatMessages = [];
     this.authRecoveryStopped = false;
+    this.spareToken = null;
     const liveId = asUserId(this.client.getCurrentUserId());
     if (liveId) this.myUserId = liveId;
     const channelId = detail.channel || String(detail.channel_id);
@@ -123,70 +124,38 @@ export class RealtimeRoomCoordinator {
     this.channel = null;
     this.chatMessages = [];
     this.authRecoveryStopped = false;
+    this.spareToken = null;
   }
 
-  /** 26.2: refresh the room pubnub_token by rejoining; at most once per 5 min. */
-  private async handleAuthFailure(): Promise<void> {
+  /**
+   * PubNub rejected the room token. Calling join_channel again would make Agora kick this
+   * session (UID_BANNED), so only a newer token already handed over by become_speaker is tried.
+   */
+  private handleAuthFailure(): void {
     if (!this.channel || this.authRecoveryStopped) return;
-    const now = Date.now();
-    if (this.lastAuthRefreshAt > 0 && now - this.lastAuthRefreshAt < RealtimeRoomCoordinator.AUTH_REFRESH_COOLDOWN_MS) {
-      this.authRecoveryStopped = true;
-      this.reconnecting = true;
-      this.callbacks.onStatus?.(true);
-      this.callbacks.onUiMessage?.('realtime-auth-refresh');
-      return;
-    }
-    this.lastAuthRefreshAt = now;
+    if (this.subscribeWithSpareToken()) return;
+    this.authRecoveryStopped = true;
     this.reconnecting = true;
     this.callbacks.onStatus?.(true);
-    try {
-      if (!asUserId(this.client.getCurrentUserId()) && !this.myUserId) {
-        const me = await this.client.getMe();
-        const id = asUserId(me.user_profile?.user_id);
-        if (id) this.myUserId = id;
-      }
-      const channelId = this.channel.channel || String(this.channel.channel_id);
-      let token = this.channel.pubnub_token || '';
-      let origin = this.channel.pubnub_origin;
-      let heartbeat = this.channel.pubnub_heartbeat_value;
-      let heartbeatInterval = this.channel.pubnub_heartbeat_interval;
-      let timeToken = this.channel.pubnub_time_token;
-      let users = this.channel.users;
-      try {
-        // Room grants live on the join token. me.pubnub_token is the account token.
-        const joined = await this.client.joinChannel(channelId);
-        if (typeof joined.pubnub_token === 'string' && joined.pubnub_token) {
-          token = joined.pubnub_token;
-          origin = joined.pubnub_origin || origin;
-          heartbeat = joined.pubnub_heartbeat_value ?? heartbeat;
-          heartbeatInterval = joined.pubnub_heartbeat_interval ?? heartbeatInterval;
-          timeToken = joined.pubnub_time_token ?? timeToken;
-        }
-        if (Array.isArray(joined.users) && joined.users.length > 0) {
-          users = joined.users;
-        }
-      } catch {
-        // Stay on the room snapshot token when rejoin is rate-limited.
-      }
-      if (!token) {
-        this.authRecoveryStopped = true;
-        this.callbacks.onUiMessage?.('realtime-auth-refresh');
-        return;
-      }
-      const next: CHChannelDetail = mergeChannelUsers({
-        ...this.channel,
-        pubnub_token: token,
-        pubnub_origin: origin || 'clubhouse.pubnubapi.com',
-        pubnub_heartbeat_value: heartbeat,
-        pubnub_heartbeat_interval: heartbeatInterval,
-        pubnub_time_token: timeToken,
-      }, users);
-      await this.enter(next);
-      this.callbacks.onChannelUpdate?.(next);
-    } catch {
-      this.authRecoveryStopped = true;
-      this.callbacks.onUiMessage?.('realtime-auth-refresh');
-    }
+    this.callbacks.onUiMessage?.('realtime-auth-refresh');
+  }
+
+  /** Keep a newer room token for recovery; a working subscription is left alone. */
+  rememberToken(token: string | null | undefined): void {
+    if (!this.channel || !token || token === this.hub.getLastSubscribe()?.token) return;
+    this.spareToken = token;
+    if (this.authRecoveryStopped) this.subscribeWithSpareToken();
+  }
+
+  private subscribeWithSpareToken(): boolean {
+    const last = this.hub.getLastSubscribe();
+    const token = this.spareToken;
+    this.spareToken = null;
+    if (!this.channel || !last || !token) return false;
+    this.authRecoveryStopped = false;
+    this.channel = { ...this.channel, pubnub_token: token };
+    this.hub.subscribe({ ...last, token });
+    return true;
   }
 
   setChatOpen(open: boolean): void {
@@ -291,12 +260,22 @@ export class RealtimeRoomCoordinator {
       return;
     }
 
+    if (parsed.kind === 'muted_by_moderator') {
+      this.callbacks.onMutedByModerator?.();
+      return;
+    }
+
     if (parsed.kind === 'stage') {
-      if (parsed.type === 'invite_to_speak') {
+      // I am already in the room; an echo of my own join must not reset my role or invite.
+      if (parsed.type === 'user_joined' && parsed.userId != null && parsed.userId === this.myUserId
+        && this.channel.users.some((user) => user.user_id === this.myUserId)) {
+        return;
+      }
+      if (parsed.type === 'invite_to_speak' || parsed.type === 'invite_withdrawn') {
         // The invite arrives on my channel_user.* channel; from_name is the inviter, the target is me.
         const users = applyStageEvent(this.channel.users, { ...parsed, userId: this.myUserId, profile: null });
         this.channel = mergeChannelUsers(this.channel, users);
-        this.callbacks.onInvite?.();
+        if (parsed.type === 'invite_to_speak') this.callbacks.onInvite?.();
         this.callbacks.onChannelUpdate?.(this.channel);
         return;
       }

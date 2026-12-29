@@ -21,7 +21,6 @@ import { recordingFilename } from './recordingFilename.ts';
 import { popView } from './viewStack.ts';
 
 const CHAT_POLL_MS = 15_000;
-const INVITE_SNAPSHOT_POLL_MS = 15_000;
 
 function reportMicFailure(app: ClubboxApp): void {
   if (audioEngine.lastMicError === 'system') {
@@ -81,7 +80,6 @@ export function startRoomPresence(this: ClubboxApp, channelId: string) : void {
     this.pubnubSource.start(channelId);
     if (this.pollsPaused) return;
     this.syncChatPolling();
-    this.syncInviteSnapshotPolling();
   }
 
 export function stopChatPolling(this: ClubboxApp) : void {
@@ -112,39 +110,12 @@ export function syncChatPolling(this: ClubboxApp) : void {
     }, CHAT_POLL_MS);
   }
 
-export function stopInviteSnapshotPolling(this: ClubboxApp): void {
-    if (this.inviteSnapshotTimer !== null) {
-      clearInterval(this.inviteSnapshotTimer);
-      this.inviteSnapshotTimer = null;
-    }
-  }
-
-export function syncInviteSnapshotPolling(this: ClubboxApp): void {
-    const pubnubDown = this.liveUpdatesUnavailable() || !this.pubnubSource.isConnected();
-    const open = !!this.currentChannel
-      && this.roomSession.inRoom
-      && !this.pollsPaused
-      && !this.joinInFlight
-      && !clubhouseClient.supports('get_channel')
-      && clubhouseClient.supports('join_channel')
-      && pubnubDown;
-    if (!open) {
-      this.stopInviteSnapshotPolling();
-      return;
-    }
-    if (this.inviteSnapshotTimer !== null) return;
-    this.inviteSnapshotTimer = window.setInterval(() => {
-      void this.refreshJoinSnapshot();
-    }, INVITE_SNAPSHOT_POLL_MS);
-  }
-
 export function stopRoomPresence(this: ClubboxApp) : void {
     if (this.pingTimer !== null) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
     this.stopChatPolling();
-    this.stopInviteSnapshotPolling();
     this.pubnubSource.stop();
     roomSync.stop();
   }
@@ -214,7 +185,8 @@ export function applyRoomUpdate(this: ClubboxApp, detail: CHChannelDetail) : voi
     if (typeof mine?.is_hand_raised === 'boolean') clubhouseClient.setHandRaised(mine.is_hand_raised);
 
     if (this.isProfileDrawerOpen) this.renderProfileDrawer();
-    this.renderCockpit();
+    // Rebuilding an unchanged bar between mousedown and mouseup swallows mic clicks.
+    this.renderCockpit({ onlyIfChanged: true });
     if (this.selfProfileOpen || this.currentTab !== 'stage') return;
     this.renderStage();
   }
@@ -235,7 +207,8 @@ export function isMeModerator(this: ClubboxApp) : boolean {
 
 export function syncAgoraRole(this: ClubboxApp) : void {
     if (clubhouseClient.getConfig().useSandbox || !agoraVoice.getIsJoined() || !this.me) return;
-    if (this.agoraRoleSyncing) return;
+    // acceptSpeakerInvite owns the role change; promoting here would reuse the revoked token.
+    if (this.agoraRoleSyncing || this.acceptingInvite) return;
     const decision = roleSyncDecision(this.agoraPromoteFailures, this.isMeSpeaker() === agoraVoice.getIsSpeaker());
     if (decision === 'reset') {
       this.agoraPromoteFailures = 0;
@@ -260,13 +233,10 @@ export async function runAgoraRoleSync(this: ClubboxApp) : Promise<void> {
             await agoraVoice.demoteToAudience();
             audioEngine.releaseExternal();
             audioEngine.setMuted(true);
-            const micBtn = document.getElementById('mic-toggle-btn');
-            if (micBtn) {
-              micBtn.classList.remove('unmuted');
-              micBtn.textContent = '🔇';
-            }
             this.showToast(t('movedToAudience'), '🎙️');
           }
+          this.renderCockpit();
+          this.renderStage();
         }
       }
     } catch (err) {
@@ -334,7 +304,11 @@ export async function moderateSpeaker(this: ClubboxApp, userId: number, action: 
   }
 
 export function maybeShowSpeakerInvite(this: ClubboxApp) : void {
-    if (!this.me || !this.currentChannel || this.speakerInviteVisible) return;
+    if (!this.me || !this.currentChannel || this.acceptingInvite) return;
+    if (this.speakerInviteVisible) {
+      if (!pendingSpeakerInvite(this.currentChannel.users, this.me.user_id)) this.closeSpeakerInvite(false);
+      return;
+    }
     if (!pendingSpeakerInvite(this.currentChannel.users, this.me.user_id)) {
       this.dismissedSpeakerInvite = false;
       return;
@@ -354,39 +328,81 @@ export function closeSpeakerInvite(this: ClubboxApp, dismiss = true) : void {
     document.getElementById('speaker-invite-overlay')?.remove();
   }
 
-export async function acceptSpeakerInvite(this: ClubboxApp) : Promise<void> {
-    if (!this.currentChannel || !this.me) return;
+export async function acceptSpeakerInvite(this: ClubboxApp, options: { live?: boolean } = {}) : Promise<void> {
+    if (!this.currentChannel || !this.me || this.acceptingInvite || this.isMeSpeaker()) return;
     if (!this.allowAction('become_speaker')) return;
+    const generation = this.roomSession.generation;
     const acceptBtn = document.getElementById('accept-speak-btn') as HTMLButtonElement | null;
     const barAcceptBtn = document.getElementById('accept-invite-btn') as HTMLButtonElement | null;
     if (acceptBtn) acceptBtn.disabled = true;
     if (barAcceptBtn) barAcceptBtn.disabled = true;
+    this.acceptingInvite = true;
     try {
-      await clubhouseClient.becomeSpeaker(this.channelApiId(this.currentChannel));
+      const granted = await clubhouseClient.becomeSpeaker(this.channelApiId(this.currentChannel));
+      if (this.roomSession.generation !== generation || !this.currentChannel) return;
       this.closeSpeakerInvite();
       const meId = String(this.me.user_id);
       const mine = this.currentChannel.users.find((user) => String(user.user_id) === meId);
       if (mine) {
         mine.is_speaker = true;
         mine.is_invited_to_speak = false;
+        mine.is_hand_raised = false;
       }
-      await this.refreshCurrentRoom();
-      if (!clubhouseClient.getConfig().useSandbox && agoraVoice.getIsJoined()) {
-        const ok = await agoraVoice.promoteToSpeaker();
-        this.audioConnected = ok;
+      clubhouseClient.setHandRaised(false);
+      this.pubnubSource.setChannel(this.currentChannel);
+      this.pubnubSource.rememberToken(granted?.pubnub_token);
+      audioEngine.setMuted(options.live !== true);
+      this.renderCockpit();
+      this.renderStage();
+      if (clubhouseClient.supports('get_channel')) {
+        await this.refreshCurrentRoom().catch((err: unknown) => this.reportApiError(err));
+        if (this.roomSession.generation !== generation || !this.currentChannel) return;
+      }
+
+      if (!clubhouseClient.getConfig().useSandbox) {
+        let ok = true;
+        if (typeof granted?.token === 'string' && granted.token) {
+          // Clubhouse revokes the listener token about 5 s after become_speaker (UID_BANNED).
+          // The web client leaves Agora and joins again with the new token.
+          this.currentChannel.token = granted.token;
+          await this.connectRoomAudio(generation);
+          if (this.roomSession.generation !== generation) return;
+          if (!agoraVoice.getIsJoined()) return;
+          ok = await agoraVoice.ensurePublished(audioEngine.getIsMusicMode());
+        } else if (agoraVoice.getIsJoined()) {
+          ok = await agoraVoice.promoteToSpeaker({ keepMute: true });
+          this.audioConnected = ok;
+        }
         if (!ok) {
-          this.showToast(t('micStageFailed'), '🔇');
-          this.syncAgoraRole();
+          audioEngine.setMuted(true);
+          reportMicFailure(this);
           return;
         }
       }
-      audioEngine.setMuted(true);
       this.showToast(t('onStage'), '🎙️');
     } catch (err) {
       this.reportApiError(err);
       if (acceptBtn) acceptBtn.disabled = false;
       if (barAcceptBtn) barAcceptBtn.disabled = false;
+    } finally {
+      if (this.roomSession.generation === generation) {
+        this.acceptingInvite = false;
+        this.agoraPromoteFailures = 0;
+        this.syncAgoraRole();
+        this.renderCockpit();
+        this.renderStage();
+      }
     }
+  }
+
+export function muteByModerator(this: ClubboxApp): void {
+    if (!this.currentChannel || !this.isMeSpeaker()) return;
+    const wasLive = !audioEngine.getIsMuted();
+    audioEngine.setMuted(true);
+    void agoraVoice.setMuted(true);
+    this.renderCockpit();
+    this.renderStage();
+    if (wasLive) this.showToast(t('mutedByModerator'), '🔇');
   }
 
 export async function declineSpeakerInvite(this: ClubboxApp) : Promise<void> {
@@ -783,8 +799,8 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       );
       if (joined.should_join_muted === true && asSpeaker && !asMod) {
         audioEngine.setMuted(true);
-      } else if (asSpeaker) {
-        audioEngine.setMuted(false);
+      } else {
+        audioEngine.setMuted(!asSpeaker);
       }
     } catch (err) {
       if (this.roomSession.generation !== generation) return;
@@ -837,13 +853,15 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
       if (this.roomSession.generation !== generation || !this.currentChannel) return;
       await this.connectRoomAudio(generation);
       if (this.roomSession.generation !== generation || !this.currentChannel) return;
+      // An invite accepted while audio was connecting runs its own rejoin.
+      if (this.acceptingInvite) return;
       // Host may have joined while mic was still denied — retry publish once.
-      // Do not agoraVoice.setMuted() after publish — that was the regression (enabled=false).
       if (this.isMeSpeaker() && agoraVoice.getIsJoined()) {
-        const published = await agoraVoice.ensurePublished(audioEngine.getIsMusicMode());
-        if (!published) reportMicFailure(this);
+        if (!agoraVoice.getIsSpeaker()) this.syncAgoraRole();
+        else if (!await agoraVoice.ensurePublished(audioEngine.getIsMusicMode())) reportMicFailure(this);
       }
       this.renderCockpit();
+      this.renderStage();
     })();
 
     {
@@ -861,55 +879,40 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
     }
   }
 
-/** 24.3: fetch a fresh Agora token via join_channel and renewToken in place. */
+/**
+ * 24.3: the only source of a fresh Agora token is join_channel, and calling it while connected
+ * makes Agora kick the session (UID_BANNED). Leave first, then rejoin with the new token.
+ */
 export async function renewAgoraToken(this: ClubboxApp): Promise<void> {
-  if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
-  const generation = this.roomSession.generation;
-  const wasMuted = audioEngine.getIsMuted();
-  try {
-    const channelId = this.channelApiId(this.currentChannel);
-    const joined = await clubhouseClient.joinChannel(channelId);
-    if (this.roomSession.generation !== generation || !this.currentChannel) return;
-    const token = joined?.token;
-    if (!token) {
-      console.warn('[Clubbox] token renew: join_channel returned no token');
-      return;
-    }
-    this.currentChannel = { ...this.currentChannel, token };
-    if (Array.isArray(joined.users) && joined.users.length > 0) this.applyRoomUpdate(joined);
-    const ok = await agoraVoice.renewToken(token);
-    if (!ok) {
-      // Fall back to full rejoin at will-expire if renew fails.
-      await this.rejoinAgoraAfterDrop(false);
-      if (wasMuted) await agoraVoice.setMuted(true);
-    }
-  } catch (err) {
-    this.reportApiError(err);
-  }
+  await this.rejoinAgoraAfterDrop(true);
 }
 
 /** After an Agora drop (24.2) or token did-expire (24.3): optionally refresh token, then rejoin. */
 export async function rejoinAgoraAfterDrop(this: ClubboxApp, freshToken: boolean): Promise<void> {
   if (!this.currentChannel || !this.me || clubhouseClient.getConfig().useSandbox) return;
   const generation = this.roomSession.generation;
-  const wasMuted = audioEngine.getIsMuted();
-  const wantSpeaker = this.isMeSpeaker();
   try {
     if (freshToken) {
       const channelId = this.channelApiId(this.currentChannel);
+      this.audioConnected = false;
+      await agoraVoice.leave();
+      if (this.roomSession.generation !== generation || !this.currentChannel) return;
       const joined = await clubhouseClient.joinChannel(channelId);
       if (this.roomSession.generation !== generation || !this.currentChannel) return;
       if (joined?.token) {
         this.currentChannel = { ...this.currentChannel, token: joined.token };
       }
-      if (Array.isArray(joined?.users) && joined.users.length > 0) this.applyRoomUpdate(joined);
+      if (Array.isArray(joined?.users) && joined.users.length > 0) {
+        this.applyRoomUpdate(joined);
+        this.pubnubSource.setChannel(this.currentChannel);
+      }
+      this.pubnubSource.rememberToken(joined?.pubnub_token);
     }
     await this.connectRoomAudio(generation);
     if (this.roomSession.generation !== generation) return;
-    if (wantSpeaker && agoraVoice.getIsJoined() && !agoraVoice.getIsSpeaker()) {
-      await agoraVoice.promoteToSpeaker();
-    }
-    if (wasMuted) await agoraVoice.setMuted(true);
+    this.syncAgoraRole();
+    this.renderCockpit();
+    this.renderStage();
   } catch (err) {
     this.reportApiError(err);
     this.showToast(t('agoraConnectionLost'), '🔇');
@@ -946,7 +949,7 @@ export async function connectRoomAudio(this: ClubboxApp, generation: number) : P
       this.currentChannel.channel,
       this.currentChannel.token,
       this.me.user_id,
-      { isSpeaker: this.isMeSpeaker(), isMusicMode: audioEngine.getIsMusicMode() }
+      { isSpeaker: this.isMeSpeaker(), isMusicMode: audioEngine.getIsMusicMode(), keepMute: true }
     );
     if (this.roomSession.generation !== generation) {
       await agoraVoice.leave();
@@ -973,6 +976,7 @@ export async function releaseRoomLocally(this: ClubboxApp, options: { skipServer
     this.roomSession = finishLeave(this.roomSession);
     this.joinInFlight = false;
     this.agoraRoleSyncing = false;
+    this.acceptingInvite = false;
     this.agoraPromoteFailures = 0;
     // Stop presence first so active_ping cannot re-assert us while we leave.
     this.stopRoomPresence();
@@ -1174,8 +1178,6 @@ export function wireRoomCtl(proto: ClubboxApp): void {
   proto.startRoomPresence = startRoomPresence;
   proto.stopChatPolling = stopChatPolling;
   proto.syncChatPolling = syncChatPolling;
-  proto.stopInviteSnapshotPolling = stopInviteSnapshotPolling;
-  proto.syncInviteSnapshotPolling = syncInviteSnapshotPolling;
   proto.stopRoomPresence = stopRoomPresence;
   proto.refreshChat = refreshChat;
   proto.channelApiId = channelApiId;
@@ -1190,6 +1192,7 @@ export function wireRoomCtl(proto: ClubboxApp): void {
   proto.renderSpeakerInvite = renderSpeakerInvite;
   proto.closeSpeakerInvite = closeSpeakerInvite;
   proto.acceptSpeakerInvite = acceptSpeakerInvite;
+  proto.muteByModerator = muteByModerator;
   proto.declineSpeakerInvite = declineSpeakerInvite;
   proto.muteEveryone = muteEveryone;
   proto.setHandRaisePermission = setHandRaisePermission;

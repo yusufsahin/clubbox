@@ -71,11 +71,3 @@ test('joining a room shows the speaker invite from the snapshot', () => {
   const join = exportedFn(source('src/app/roomCtl.ts'), 'joinRoom');
   assert.match(join, /maybeShowSpeakerInvite\(/);
 });
-
-test('web room refresh re-reads the join snapshot when get_channel is missing', () => {
-  const hallway = source('src/app/hallwayCtl.ts');
-  const refresh = exportedFn(hallway, 'refreshCurrentRoom');
-  const snapshot = exportedFn(hallway, 'refreshJoinSnapshot');
-  assert.match(refresh, /refreshJoinSnapshot\(/);
-  assert.match(snapshot, /joinChannel\(/);
-});

@@ -24,7 +24,7 @@ const {
 } = require('./ipcGuard.cjs');
 const { appendApiLog, apiLogDir, summarizeApiLog } = require('./apiLog.cjs');
 const { runStartupTriage } = require('./apiTriage.cjs');
-const { createBundleCrawler } = require('./bundleCrawler.cjs');
+const { createBundleCrawler, repairStaleRealtimeConfig } = require('./bundleCrawler.cjs');
 const { createPubNubClient } = require('./pubnubClient.cjs');
 const { cookieLooksLikeSession, pathLooksSignedIn, urlLooksSignedIn } = require('./webSessionSignals.cjs');
 const { mainWindowPrefs, signInWindowPrefs, signInPopupPrefs } = require('./windowPrefs.cjs');
@@ -818,8 +818,14 @@ async function showEmbeddedSignIn() {
   return { ok: true, reused: false };
 }
 
+let realtimeConfigRepairChecked = false;
+
 function readRealtimeConfig() {
   try {
+    if (!realtimeConfigRepairChecked) {
+      realtimeConfigRepairChecked = true;
+      repairStaleRealtimeConfig(app.getPath('userData'));
+    }
     const file = path.join(app.getPath('userData'), 'realtime-config.json');
     if (!fs.existsSync(file)) return {};
     return JSON.parse(fs.readFileSync(file, 'utf8'));

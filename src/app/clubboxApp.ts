@@ -2,6 +2,7 @@
 import { emptyRoomSession } from '../api/guards';
 import type { CreateChannelTargets } from '../api/createComposer';
 import { conversationKind } from '../api/roomActions';
+import { stageMuteState } from '../api/remoteMute';
 import { pendingSpeakerInvite } from '../api/speakerInvite';
 import { talkPartners, type PeopleListKind } from '../api/relationship';
 import type { ClubboxAppCtlMethods } from './ctlMethods.ts';
@@ -128,7 +129,6 @@ export class ClubboxApp {
   recordDurationSec: number = 0;
   pingTimer: number | null = null;
   chatTimer: number | null = null;
-  inviteSnapshotTimer: number | null = null;
   activityTimer: number | null = null;
   roomTitleOptions: string[] = [];
   createChannelTargets: CreateChannelTargets | null = null;
@@ -156,6 +156,8 @@ export class ClubboxApp {
   openSpeakerMenuId: number | null = null;
   speakerInviteVisible = false;
   dismissedSpeakerInvite = false;
+  acceptingInvite = false;
+  cockpitMarkup = '';
   audioConnected: boolean | null = null;
   agoraRoleSyncing = false;
   agoraPromoteFailures = 0;
@@ -198,8 +200,8 @@ export class ClubboxApp {
       if (banner) banner.hidden = !reconnecting;
       // Hub connect/fail toggles shouldPollChat — arm HTTP chat fallback when PubNub is down.
       this.syncChatPolling();
-      this.syncInviteSnapshotPolling();
     },
+    onMutedByModerator: () => this.muteByModerator(),
     onUiMessage: (message) => {
       if (message === 'realtime-auth-refresh') {
         const banner = document.getElementById('realtime-banner');
@@ -386,7 +388,9 @@ export class ClubboxApp {
     // Mute badges: Agora uid = Clubhouse user_id (not PubNub). Same room-update path as PubNub stage events.
     agoraVoice.onRemoteMute(({ uid, muted }) => {
       if (!this.currentChannel?.users) return;
+      const before = this.currentChannel.users;
       this.pubnubSource.applyAgoraMute(uid, muted);
+      if (this.currentChannel?.users === before) this.renderStage();
     });
     agoraVoice.onConnectionProblem((info) => {
       if (!this.currentChannel || clubhouseClient.getConfig().useSandbox) return;
@@ -1244,20 +1248,24 @@ export class ClubboxApp {
 
 
 
-  public renderCockpit(): void {
+  public renderCockpit(options: { onlyIfChanged?: boolean } = {}): void {
     const el = document.getElementById('cockpit-root');
     const view = document.getElementById('view-root');
     if (!el) return;
     if (!this.currentChannel) {
       el.hidden = true;
       el.innerHTML = '';
+      this.cockpitMarkup = '';
       view?.classList.add('no-cockpit');
       return;
     }
     el.hidden = false;
     view?.classList.remove('no-cockpit');
+    const nextMarkup = markup(this.renderCockpitBar());
+    if (options.onlyIfChanged && nextMarkup === this.cockpitMarkup && el.firstElementChild) return;
+    this.cockpitMarkup = nextMarkup;
     const timer = document.getElementById('record-timer')?.textContent;
-    el.innerHTML = markup(this.renderCockpitBar());
+    el.innerHTML = nextMarkup;
     if (timer && audioEngine.getIsRecording()) {
       const next = document.getElementById('record-timer');
       if (next) {
@@ -1394,7 +1402,14 @@ export class ClubboxApp {
       ? 'other'
       : (this.currentChannel.is_social_mode ? 'social' : 'open');
     return stageColumn({
-      channel: this.currentChannel,
+      channel: {
+        ...this.currentChannel,
+        users: stageMuteState(this.currentChannel.users, {
+          meId: this.me?.user_id,
+          selfMuted: audioEngine.getIsMuted(),
+          liveRemote: agoraVoice.getLiveRemoteUids(),
+        }),
+      },
       me: this.me,
       openSpeakerMenuId: this.openSpeakerMenuId,
       audioDisconnected: this.audioConnected === false,
@@ -2209,7 +2224,7 @@ export class ClubboxApp {
         break;
       }
       case 'toggle-mic':
-        this.toggleMute();
+        this.toggleMute({ fromButton: true });
         break;
       case 'toggle-music':
         this.toggleMusicMode();

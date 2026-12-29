@@ -10,7 +10,7 @@ const {
   extractSecrets,
   parseBuildManifest,
 } = require('./bundleScan.cjs');
-const { createBundleCrawler, discoveryReport } = require('./bundleCrawler.cjs');
+const { createBundleCrawler, discoveryReport, repairStaleRealtimeConfig } = require('./bundleCrawler.cjs');
 const { outputHasLeak } = require('./redact.cjs');
 
 const fixtures = path.join(__dirname, 'fixtures');
@@ -227,6 +227,47 @@ test('extractSecrets picks the production config block, not the first (dev) one'
   assert.equal(secrets.agoraAppId, '33333333333333333333333333333333');
   assert.equal(secrets.pubnubPublishKey, 'pub-c-prod-0001');
   assert.equal(secrets.pubnubSubscribeKey, 'sub-c-prod-0001');
+});
+
+// Shape of the 2026-12-24 bundle: the Stripe block is gone and production sits between dev and staging.
+function envConfigChunk() {
+  const block = (id, base, api, env, agora) =>
+    `${id},(e,t,r)=>{t.exports={clubhouse:{baseUrl:"${base}",goliveUrl:"https://golive.clubhouse.com",apiUrl:"${api}",cdnBaseUrl:"http://localhost:5001"},`
+    + `pubnub:{origin:"clubhouse.pubnubapi.com",publish:"pub-c-${env}-0001",subscribe:"sub-c-${env}-0001"},agora:{key:"${agora}"},giphy:{apiKey:"x"}}}`;
+  return [
+    block(1815, '', '', 'dev', '11111111111111111111111111111111'),
+    block(9569, 'https://www.clubhouse.com', 'https://api.example.test', 'prod', '33333333333333333333333333333333'),
+    block(27211, 'https://staging.clubhouse.com', 'https://staging.clubhouse.com', 'stage', '11111111111111111111111111111111'),
+  ].join(',');
+}
+
+test('extractSecrets finds production by its base URL when the Stripe block is gone', () => {
+  const secrets = extractSecrets(envConfigChunk());
+  assert.equal(secrets.agoraAppId, '33333333333333333333333333333333');
+  assert.equal(secrets.pubnubPublishKey, 'pub-c-prod-0001');
+  assert.equal(secrets.pubnubSubscribeKey, 'sub-c-prod-0001');
+});
+
+test('extractSecrets does not guess when several environments exist and none is production', () => {
+  const secrets = extractSecrets(envConfigChunk().replace('https://www.clubhouse.com', 'https://other.example.test'));
+  assert.equal(secrets.agoraAppId, null);
+  assert.equal(secrets.pubnubSubscribeKey, null);
+});
+
+test('stale realtime config is repaired offline from the cached chunks', () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'clubbox-repair-'));
+  const dir = path.join(userData, 'bundle-cache', 'buildAbc123XYZ');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(userData, 'bundle-cache', 'meta.json'), JSON.stringify({ buildId: 'buildAbc123XYZ', complete: true, chunks: 1, extractorVersion: 2 }));
+  fs.writeFileSync(path.join(dir, 'chunk.js'), envConfigChunk());
+  const file = path.join(userData, 'realtime-config.json');
+  fs.writeFileSync(file, JSON.stringify({ agoraAppId: '11111111111111111111111111111111', pubnubSubscribeKey: 'sub-c-dev-0001', envKeys: ['NEXT_PUBLIC_X'] }));
+  assert.equal(repairStaleRealtimeConfig(userData), true);
+  const repaired = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(repaired.pubnubSubscribeKey, 'sub-c-prod-0001');
+  assert.equal(repaired.agoraAppId, '33333333333333333333333333333333');
+  assert.deepEqual(repaired.envKeys, ['NEXT_PUBLIC_X']);
+  assert.equal(repairStaleRealtimeConfig(userData), false);
 });
 
 test('extractSecrets reports env key names without writing them', () => {

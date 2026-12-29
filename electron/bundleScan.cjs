@@ -181,19 +181,43 @@ function extractPubNubTemplates(source) {
  * userData/realtime-config.json — never to docs, logs, or git-tracked files.
  */
 /**
- * The clubhouse.com bundle ships one config object per environment (dev, staging, production), in that
- * order. Production is the block whose Stripe key is live; take the PubNub/Agora values from that block.
+ * The clubhouse.com bundle ships one config object per environment (local, production, staging).
+ * Each object starts with `clubhouse:{baseUrl:"…"}`; production is the one served from www.clubhouse.com.
+ * Older bundles also carried a live Stripe key right before `pubnub`.
  */
+function environmentConfigBlocks(text) {
+  const blocks = [];
+  let previousEnd = 0;
+  const re = /pubnub:\{origin:"[^"]*",publish:"(pub-c-[A-Za-z0-9-]+)",subscribe:"(sub-c-[A-Za-z0-9-]+)"\},agora:\{key:"([A-Fa-f0-9]{32})"\}/g;
+  for (const match of text.matchAll(re)) {
+    const before = text.slice(Math.max(previousEnd, match.index - 4000), match.index);
+    previousEnd = match.index + match[0].length;
+    const baseUrls = [...before.matchAll(/clubhouse:\{baseUrl:"([^"]*)"/g)];
+    const baseUrl = baseUrls.length ? baseUrls[baseUrls.length - 1][1] : '';
+    blocks.push({
+      publish: match[1],
+      subscribe: match[2],
+      agora: match[3],
+      production: /^https:\/\/(?:www\.)?clubhouse\.com\/?$/.test(baseUrl)
+        || /stripe:\{publishableKey:"pk_live_[^"]*"\},$/.test(before),
+    });
+  }
+  return blocks;
+}
+
 function productionConfigBlock(text) {
-  const blocks = [...text.matchAll(/stripe:\{publishableKey:"(pk_(?:live|test)_[^"]*)"\},pubnub:\{origin:"[^"]*",publish:"(pub-c-[A-Za-z0-9-]+)",subscribe:"(sub-c-[A-Za-z0-9-]+)"\},agora:\{key:"([A-Fa-f0-9]{32})"\}/g)];
-  const live = blocks.find((block) => block[1].startsWith('pk_live_'));
-  return live ? { publish: live[2], subscribe: live[3], agora: live[4] } : null;
+  return environmentConfigBlocks(text).find((block) => block.production) || null;
 }
 
 function extractSecrets(source) {
   const text = typeof source === 'string' ? source : '';
   const envKeys = [...new Set([...text.matchAll(/\b(NEXT_PUBLIC_[A-Z0-9_]+)\b/g)].map((m) => m[1]))].sort();
-  const production = productionConfigBlock(text);
+  const blocks = environmentConfigBlocks(text);
+  const production = blocks.find((block) => block.production);
+  if (!production && new Set(blocks.map((block) => block.subscribe)).size > 1) {
+    // Several environments and none recognisable: keep the stored keys rather than guess.
+    return { envKeys, agoraAppId: null, pubnubPublishKey: null, pubnubSubscribeKey: null };
+  }
   if (production) {
     return {
       envKeys,
@@ -290,6 +314,7 @@ module.exports = {
   keyShape,
   mineRealtime,
   parseBuildManifest,
+  productionConfigBlock,
   scriptPath,
   scrubBundleText,
   trafficKind,

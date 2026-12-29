@@ -34,7 +34,6 @@ export type ClubboxAppCtlMethods = {
   loadMoreChannels: typeof hallwayCtl.loadMoreChannels;
   refreshExplore: typeof hallwayCtl.refreshExplore;
   liveUpdatesUnavailable: typeof hallwayCtl.liveUpdatesUnavailable;
-  refreshJoinSnapshot: typeof hallwayCtl.refreshJoinSnapshot;
   refreshCurrentRoom: typeof hallwayCtl.refreshCurrentRoom;
   hallwayNotices: typeof hallwayCtl.hallwayNotices;
   roomHousePhoto: typeof hallwayCtl.roomHousePhoto;
@@ -89,8 +88,7 @@ export type ClubboxAppCtlMethods = {
   startRoomPresence: typeof roomCtl.startRoomPresence;
   stopChatPolling: typeof roomCtl.stopChatPolling;
   syncChatPolling: typeof roomCtl.syncChatPolling;
-  stopInviteSnapshotPolling: typeof roomCtl.stopInviteSnapshotPolling;
-  syncInviteSnapshotPolling: typeof roomCtl.syncInviteSnapshotPolling;
+  muteByModerator: typeof roomCtl.muteByModerator;
   stopRoomPresence: typeof roomCtl.stopRoomPresence;
   refreshChat: typeof roomCtl.refreshChat;
   channelApiId: typeof roomCtl.channelApiId;

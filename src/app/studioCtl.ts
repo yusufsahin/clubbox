@@ -1,3 +1,4 @@
+import { listenerCanSpeak } from '../api/speakerInvite.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
 import { writeAudioPrefs } from '../audio/audioPrefs.ts';
 import { eventToAccelerator, normalizeShortcuts, writeShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts.ts';
@@ -87,6 +88,7 @@ export function setupHotkeys(this: ClubboxApp) {
 
       if (e.code === 'Space') {
         e.preventDefault();
+        if (e.repeat) return;
         if (!this.isMeSpeaker()) {
           this.showToast(t('inAudience'), '🎙️');
           return;
@@ -232,11 +234,21 @@ export function handleRecordingStateChange(this: ClubboxApp, isRecording: boolea
     }
   }
 
-export function toggleMute(this: ClubboxApp) {
-    // Muting while Agora is still CONNECTING publishes silence (engineMuted=true)
-    // and phones hear nothing — wait until joined.
-    if (this.currentChannel && !agoraVoice.getIsJoined() && (this.joinInFlight || this.audioConnected === false)) {
+export function toggleMute(this: ClubboxApp, options: { fromButton?: boolean } = {}) {
+    // The mic state chosen on join or promotion is applied when publishing — wait until joined.
+    if (this.acceptingInvite
+      || (this.currentChannel && !agoraVoice.getIsJoined() && (this.joinInFlight || this.audioConnected === false))) {
       this.showToast(t('waitForAudioConnect'), '🎙️');
+      return;
+    }
+
+    if (this.currentChannel && !this.isMeSpeaker()) {
+      // Only a deliberate click takes a listener on stage; a stray shortcut must not.
+      if (options.fromButton && listenerCanSpeak(this.currentChannel, this.me?.user_id)) {
+        void this.acceptSpeakerInvite({ live: true });
+      } else {
+        this.showToast(t('inAudience'), '🎙️');
+      }
       return;
     }
 
@@ -244,10 +256,11 @@ export function toggleMute(this: ClubboxApp) {
     void agoraVoice.setMuted(isMuted).then(() => {
       console.log(`[Clubbox] mute toggled muted=${isMuted} agoraJoined=${agoraVoice.getIsJoined()}`);
     });
+    this.renderCockpit();
+    this.renderStage();
 
     if (isMuted) {
       this.showToast(t('micMuted'), '🔇');
-      this.renderCockpit();
       return;
     }
 
@@ -255,21 +268,28 @@ export function toggleMute(this: ClubboxApp) {
     if (agoraVoice.getIsJoined() && agoraVoice.getIsSpeaker()) {
       void agoraVoice.ensurePublished(audioEngine.getIsMusicMode()).then((ok) => {
         if (!ok) {
+          audioEngine.setMuted(true);
+          this.renderStage();
           if (audioEngine.lastMicError === 'system') {
             this.showToast(t('micPermissionDenied'), '🔇');
             void electronAPI()?.openMicrophoneSettings?.();
           } else {
             this.showToast(t('micStageFailed'), '🔇');
           }
-        } else {
+          this.renderCockpit();
+        } else if (!audioEngine.getIsMuted()) {
           this.showToast(t('micLive'), '🎙️');
         }
-        this.renderCockpit();
       });
       return;
     }
+    if (agoraVoice.getIsJoined()) {
+      // On stage in the room but Agora is still audience — retry the promotion.
+      this.agoraPromoteFailures = 0;
+      this.syncAgoraRole();
+      return;
+    }
     this.showToast(t('micLive'), '🎙️');
-    this.renderCockpit();
   }
 
 export function toggleMusicMode(this: ClubboxApp) : void {
