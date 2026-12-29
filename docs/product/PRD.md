@@ -108,8 +108,8 @@ _Catalog re-baselined 2026-11-29 from code; live state per Phase 29._
 | RL-3 | Stay connected (active_ping 30 s) | | | ✅ | O (active_ping; live-check 2026-11-29) | P0 |
 | RL-4 | Live stage/audience updates | ✓ | ✓ | ✅* | B/C (PubNub) | P0 |
 | RL-5 | Room chat read + send, unread count | ✓ | ✓ | ✅ | B | P0 |
-| RL-6 | Raise / lower hand | ✓ | ✓ | 🧪 | B (audience_reply) | P0 |
-| RL-7 | Accept / decline stage invite | ✓ | ✓ | 🧪 | B (become_speaker) / C | P0 |
+| RL-6 | Raise / lower hand | ✓ | ✓ | ✅ | O (audience_reply; api-log 2026-12) | P0 |
+| RL-7 | Accept / decline stage invite | ✓ | ✓ | ✅ accept / 🧪 decline | O (become_speaker; api-log 2026-12) / C | P0 |
 | RL-8 | Emoji + GIF reactions to a speaker | ✓ | | ✅ | B (emoji_reaction, gif_reaction paste id) | P1 |
 | RL-9 | Private chat with a person in the room (text) | ✓ | ✓ | ✅ | O (conversations) | P2 |
 | RL-10 | Audience search by name/bio (Ctrl+S) | | ✓ | ✅ | — (client side on room users) | P1 |

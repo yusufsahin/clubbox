@@ -80,7 +80,7 @@
   "become_speaker": {
     "path": "/web_api/become_speaker",
     "method": "POST",
-    "evidence": "bundle",
+    "evidence": "observed",
     "mutation": true,
     "bodyKeys": [
       "channel"
@@ -89,7 +89,7 @@
   "audience_reply": {
     "path": "/web_api/audience_reply",
     "method": "POST",
-    "evidence": "bundle",
+    "evidence": "observed",
     "mutation": true,
     "bodyKeys": [
       "channel",
