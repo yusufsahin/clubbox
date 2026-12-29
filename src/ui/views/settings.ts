@@ -2,6 +2,7 @@ import { t } from '../../i18n';
 import type { AppPrefs } from '../../app/appPrefs';
 import type { ClubhouseConfig } from '../../api/client';
 import type { MeSettings, SoundEffectItem } from '../../api/types';
+import { formatKbps, formatPercent, formatRtc, type RtcSnapshot } from '../../audio/rtcStats';
 import { SHORTCUT_ACTIONS, type ShortcutAction, type ShortcutMap } from '../../shortcuts';
 import { agoraDebugPreference } from '../../audio/agoraErrors';
 import { html, type SafeHtml } from '../html';
@@ -66,12 +67,22 @@ export type ConnectionStatusReadout = {
   agoraDetail: string;
   /** Extras track sent bitrate+volume within the last 3 s (G-21). */
   extrasSending: boolean;
-  rtcRtt?: number;
-  rtcSendBitrate?: number;
-  rtcRecvBitrate?: number;
-  rtcDuration?: number;
-  rtcRemotes?: Array<{ uid: string; packetLoss: number; delay: number }>;
+  showRtcStats?: boolean;
+  rtc?: RtcSnapshot | null;
 };
+
+export function rtcStatsRows(rtc: RtcSnapshot): SafeHtml {
+  const row = (label: string, value: string) => html`<div class="profile-setting-row"><span>${label}</span><span>${value}</span></div>`;
+  return html`
+    ${row(t('rtcStatsRtt'), formatRtc(rtc.rtt, 'ms'))}
+    ${row(t('rtcStatsBitrate'), `↑${formatKbps(rtc.sendBitrate)} ↓${formatKbps(rtc.recvBitrate)}`)}
+    ${row(t('rtcStatsDuration'), formatRtc(rtc.duration, 's'))}
+    ${rtc.remotes.slice(0, 6).map((r) => row(
+      t('rtcStatsRemote', { uid: r.uid }),
+      `${t('rtcStatsLoss', { value: formatPercent(r.packetLoss) })} · ${formatRtc(r.delay, 'ms')}`,
+    ))}
+  `;
+}
 
 export function settingsView(
   config: ClubhouseConfig,
@@ -266,14 +277,7 @@ export function settingsView(
           <div class="profile-setting-row"><span>${t('connectionStatusPubNub')}</span><span>${connectionStatus.pubnubConnected ? t('connectionStatusOk') : t('connectionStatusBad')}</span></div>
           <div class="profile-setting-row"><span>${t('connectionStatusAgora')}</span><span>${connectionStatus.agoraDetail || (connectionStatus.agoraJoined ? t('connectionStatusAgoraJoined') : t('connectionStatusBad'))}</span></div>
           <div class="profile-setting-row"><span>${t('broadcastExtrasSending')}</span><span>${connectionStatus.extrasSending ? t('broadcastExtrasSendingOk') : t('broadcastExtrasSendingBad')}</span></div>
-          ${connectionStatus.rtcRtt != null ? html`
-            <div class="profile-setting-row"><span>${t('rtcStatsRtt')}</span><span>${String(connectionStatus.rtcRtt)} ms</span></div>
-            <div class="profile-setting-row"><span>${t('rtcStatsBitrate')}</span><span>↑${String(connectionStatus.rtcSendBitrate ?? 0)} ↓${String(connectionStatus.rtcRecvBitrate ?? 0)}</span></div>
-            <div class="profile-setting-row"><span>${t('rtcStatsDuration')}</span><span>${String(connectionStatus.rtcDuration ?? 0)} s</span></div>
-            ${(connectionStatus.rtcRemotes || []).slice(0, 6).map((r) => html`
-              <div class="profile-setting-row"><span>${t('rtcStatsRemote', { uid: r.uid })}</span><span>loss ${String(r.packetLoss)} · ${String(r.delay)} ms</span></div>
-            `)}
-          ` : ''}
+          ${connectionStatus.showRtcStats && connectionStatus.rtc ? html`<div data-rtc-stats>${rtcStatsRows(connectionStatus.rtc)}</div>` : ''}
         </div>
       </div>
       ` : ''}

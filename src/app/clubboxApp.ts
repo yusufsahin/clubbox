@@ -44,6 +44,8 @@ import { readAppPrefs, syncSystemThemeListener, zoomFactorFromPercent } from './
 import { popView, pushView, type ViewSnapshot } from './viewStack';
 import { readShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts';
 import { agoraVoice } from '../audio/agoraVoice';
+import type { RtcSnapshot } from '../audio/rtcStats';
+import type { ConnectionStatusReadout } from '../ui/views/settings';
 import type { ActivityItem } from '../api/activityFeed';
 import type { EventListItem, HouseChatMessage, HouseListItem, HouseMemberItem } from '../api/communityLists';
 import type { PingCandidate } from '../api/pingInvites';
@@ -249,25 +251,12 @@ export class ClubboxApp {
   shortcuts: ShortcutMap = readShortcuts();
   recordingShortcut: ShortcutAction | null = null;
   editingSoundId: string | null = null;
-  connectionStatus: {
-    webSession: boolean;
-    realtimeKeys: boolean;
-    pubnubConnected: boolean;
-    agoraJoined: boolean;
-    agoraDetail: string;
-    extrasSending: boolean;
-  } | null = null;
+  connectionStatus: ConnectionStatusReadout | null = null;
   apiLogStats: { days: number; bytes: number } | null = null;
   extrasStatsPoll: ReturnType<typeof setInterval> | null = null;
   agoraReconnecting = false;
   agoraNetworkQuality: { uplink: number; downlink: number } = { uplink: 0, downlink: 0 };
-  rtcSnapshot: {
-    rtt: number;
-    sendBitrate: number;
-    recvBitrate: number;
-    duration: number;
-    remotes: Array<{ uid: string; packetLoss: number; delay: number }>;
-  } | null = null;
+  rtcSnapshot: RtcSnapshot | null = null;
   hallwayPrefs: HallwayPrefs = readHallwayPrefs();
   feedNextCursor: string | null = null;
   feedPagesLoaded = 0;

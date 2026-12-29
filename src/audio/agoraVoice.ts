@@ -7,6 +7,7 @@ import type {
 
 type AgoraSdk = typeof import('agora-rtc-sdk-ng').default;
 import { audioEngine } from './audioEngine';
+import { readRtcSnapshot, type RtcSnapshot } from './rtcStats';
 import {
   agoraExtrasProfile,
   agoraMicProfile,
@@ -1624,54 +1625,17 @@ export class AgoraVoiceEngine {
   }
 
   /** Snapshot for Settings › Connection status (numbers only). */
-  public getRtcSnapshot(): {
-    rtt: number;
-    sendBitrate: number;
-    recvBitrate: number;
-    duration: number;
-    remotes: Array<{ uid: string; packetLoss: number; delay: number }>;
-  } | null {
-    if (!this.client || !this.isJoined) return null;
-    let rtt = 0;
-    let sendBitrate = 0;
-    let recvBitrate = 0;
-    let duration = 0;
-    try {
-      const rtc = this.client.getRTCStats() as {
-        RTT?: number;
-        OutgoingAvailableBandwidth?: number;
-        Duration?: number;
-      };
-      rtt = Number(rtc?.RTT ?? 0);
-      duration = Number(rtc?.Duration ?? 0);
-    } catch {
-      // ignore
-    }
-    try {
-      const local = this.client.getLocalAudioStats() as { sendBitrate?: number };
-      sendBitrate = Number(local?.sendBitrate ?? 0);
-    } catch {
-      // ignore
-    }
-    const remotes: Array<{ uid: string; packetLoss: number; delay: number }> = [];
-    try {
-      const remoteStats = this.client.getRemoteAudioStats() as Record<string, {
-        packetLossRate?: number;
-        end2EndDelay?: number;
-        receiveBitrate?: number;
-      }>;
-      for (const [uid, s] of Object.entries(remoteStats || {})) {
-        recvBitrate += Number(s?.receiveBitrate ?? 0);
-        remotes.push({
-          uid: String(uid),
-          packetLoss: Number(s?.packetLossRate ?? 0),
-          delay: Number(s?.end2EndDelay ?? 0),
-        });
+  public getRtcSnapshot(): RtcSnapshot | null {
+    const client = this.client;
+    if (!client || !this.isJoined) return null;
+    const read = <T>(get: () => T): T | null => {
+      try {
+        return get();
+      } catch {
+        return null;
       }
-    } catch {
-      // ignore
-    }
-    return { rtt, sendBitrate, recvBitrate, duration, remotes };
+    };
+    return readRtcSnapshot(read(() => client.getRTCStats()), read(() => client.getRemoteAudioStats()));
   }
 
   private clearReconnectTimer(): void {

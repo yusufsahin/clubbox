@@ -81,6 +81,7 @@ export const en = {
   rtcStatsBitrate: 'RTC bitrate',
   rtcStatsDuration: 'RTC duration',
   rtcStatsRemote: 'Remote {uid}',
+  rtcStatsLoss: 'loss {value}',
   networkQualityTitle: 'Network quality uplink {up} / downlink {down}',
   uploadSound: 'Upload Sound File',
   soundpadVolume: 'Soundpad Master Volume',

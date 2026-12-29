@@ -83,6 +83,7 @@ export const tr: Record<MessageKey, string> = {
   rtcStatsBitrate: 'RTC bit hızı',
   rtcStatsDuration: 'RTC süre',
   rtcStatsRemote: 'Uzak {uid}',
+  rtcStatsLoss: 'kayıp {value}',
   networkQualityTitle: 'Ağ kalitesi yukarı {up} / aşağı {down}',
   uploadSound: 'Ses dosyası yükle',
   soundpadVolume: 'Ses panosu ana sesi',

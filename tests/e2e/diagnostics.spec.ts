@@ -2,6 +2,9 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readRtcSnapshot } from '../../src/audio/rtcStats';
+import { markup } from '../../src/ui/html';
+import { rtcStatsRows } from '../../src/ui/views/settings';
 import { cleanElectronEnv } from './electronEnv';
 
 const shotDir = path.join(process.cwd(), 'reports', 'theme');
@@ -55,6 +58,36 @@ for (const theme of ['light', 'dark'] as const) {
       await help.scrollIntoViewIfNeeded();
       await expect(help).toBeVisible();
       await page.screenshot({ path: path.join(shotDir, `${theme}-api-health.png`), animations: 'disabled' });
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: RTC stats rows`, async () => {
+    const { app, page } = await open();
+    try {
+      await page.evaluate((next) => {
+        localStorage.setItem('clubbox_app_prefs', JSON.stringify({ theme: next }));
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.locator('[data-action="open-settings"]').first().click();
+      await page.locator('details[data-settings-section="advanced"] > summary').click();
+      const panel = page.locator('[data-connection-status]');
+      await expect(panel).toBeVisible();
+      await expect(panel.locator('[data-rtc-stats]')).toHaveCount(0);
+      // Sandbox has no Agora session, so mount the real rows with sample values.
+      const rows = markup(rtcStatsRows(readRtcSnapshot({ SendBitrate: 64000, RecvBitrate: 0, Duration: 75 }, {
+        1001: { receivePackets: 980, receivePacketsLost: 20, end2EndDelay: 140 },
+        1002: {},
+      })));
+      await panel.locator('.profile-settings').evaluate((el, content) => {
+        el.insertAdjacentHTML('beforeend', `<div data-rtc-stats>${content}</div>`);
+      }, rows);
+      await expect(panel).toContainText('64 kbps');
+      await expect(panel).toContainText('loss 2%');
+      await panel.screenshot({ path: path.join(shotDir, `${theme}-rtc-stats.png`), animations: 'disabled' });
     } finally {
       await app.close();
     }
