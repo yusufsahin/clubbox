@@ -58,6 +58,7 @@ export async function handleLifecycleEvent(
 ): Promise<boolean> {
   const action = String(payload?.action || '');
   if (action === 'suspend') {
+    audioEngine.stopProStems(true);
     const wasRecording = audioEngine.getIsRecording();
     const saved = audioEngine.stopRecording();
     if (wasRecording) this.showToast(t('recordingSuspended'), '🔴');
@@ -190,9 +191,15 @@ export function applyRoomUpdate(this: ClubboxApp, detail: CHChannelDetail) : voi
     if (!sameRoom || !detail.users) return;
 
     this.currentChannel.users = detail.users;
+    const focused = audioEngine.getFocusedRemote();
+    if (focused !== null && !detail.users.some((user) => user.is_speaker && String(user.user_id) === focused)) {
+      audioEngine.setFocusedRemote(null);
+    }
     this.currentChannel.num_all = detail.num_all;
     this.currentChannel.num_speakers = detail.num_speakers;
     this.currentChannel.has_raised_hands = detail.has_raised_hands;
+    if (typeof detail.is_handraise_enabled === 'boolean') this.currentChannel.is_handraise_enabled = detail.is_handraise_enabled;
+    if (typeof detail.handraise_permission === 'number') this.currentChannel.handraise_permission = detail.handraise_permission;
     if (typeof detail.is_replay_enabled === 'boolean') this.currentChannel.is_replay_enabled = detail.is_replay_enabled;
     if (typeof detail.is_clips_enabled === 'boolean') this.currentChannel.is_clips_enabled = detail.is_clips_enabled;
     if (detail.privacy_settings) this.currentChannel.privacy_settings = detail.privacy_settings;
@@ -203,7 +210,8 @@ export function applyRoomUpdate(this: ClubboxApp, detail: CHChannelDetail) : voi
     this.syncAgoraRole();
     const meId = String(this.me?.user_id ?? '');
     const mine = detail.users.find((user) => String(user.user_id) === meId);
-    if (typeof mine?.is_hand_raised === 'boolean') clubhouseClient.setHandRaised(mine.is_hand_raised);
+    if (mine?.is_speaker || mine?.is_moderator) clubhouseClient.setHandRaised(false);
+    else if (typeof mine?.is_hand_raised === 'boolean' && this.handRaisePendingGeneration !== this.roomSession.generation) clubhouseClient.setHandRaised(mine.is_hand_raised);
 
     if (this.isProfileDrawerOpen) this.renderProfileDrawer();
     // Rebuilding an unchanged bar between mousedown and mouseup swallows mic clicks.
@@ -429,14 +437,24 @@ export function muteByModerator(this: ClubboxApp): void {
   }
 
 export async function declineSpeakerInvite(this: ClubboxApp) : Promise<void> {
-    if (!this.currentChannel || !this.me) return;
+    if (!this.currentChannel || !this.me || !pendingSpeakerInvite(this.currentChannel.users, this.me.user_id)) return;
     if (!this.allowAction('reject_speaker_invite')) {
       this.closeSpeakerInvite();
       return;
     }
     try {
-      await clubhouseClient.rejectSpeakerInvite(this.channelApiId(this.currentChannel), this.me.user_id);
-      this.closeSpeakerInvite();
+      const generation = this.roomSession.generation;
+      const result = await clubhouseClient.rejectSpeakerInvite(this.channelApiId(this.currentChannel), this.me.user_id);
+      if (this.roomSession.generation !== generation || !this.currentChannel) return;
+      if (result.success === false) {
+        this.showToast(t('somethingWrong'), '⚠️');
+        return;
+      }
+      const mine = this.currentChannel.users.find((user) => String(user.user_id) === String(this.me?.user_id));
+      if (mine) mine.is_invited_to_speak = false;
+      this.closeSpeakerInvite(false);
+      this.renderCockpit({ onlyIfChanged: true });
+      this.renderStage();
     } catch (err) {
       this.reportApiError(err);
     }
@@ -673,28 +691,39 @@ export async function refreshStageManual(this: ClubboxApp) : Promise<void> {
   }
 
 export async function toggleHandRaise(this: ClubboxApp) {
-    if (!this.currentChannel) return;
+    if (!this.currentChannel || !this.me || !this.roomSession.inRoom || this.isMeSpeaker()) return;
+    if (pendingSpeakerInvite(this.currentChannel.users, this.me.user_id)) return;
     if (!this.allowAction('audience_reply')) return;
-    if (this.currentChannel.is_handraise_enabled === false) {
+    const generation = this.roomSession.generation;
+    if (this.handRaisePendingGeneration === generation) return;
+    const raised = clubhouseClient.isHandRaised();
+    if (!raised && (this.currentChannel.is_handraise_enabled === false || this.currentChannel.handraise_permission === 0)) {
       this.showToast(t('handOff'), '✋');
       return;
     }
-    if (this.isMeSpeaker()) return;
-    const isRaised = clubhouseClient.isHandRaised();
+    const channelId = this.channelApiId(this.currentChannel);
+    const current = () => this.roomSession.inRoom && this.roomSession.generation === generation && !!this.currentChannel;
+    this.handRaisePendingGeneration = generation;
+    this.renderCockpit({ onlyIfChanged: true });
+    this.renderStage();
     try {
-      await clubhouseClient.raiseHand(this.channelApiId(this.currentChannel), !isRaised);
+      const ack = await clubhouseClient.raiseHand(channelId, !raised, () => current() && !this.isMeSpeaker());
+      if (!current() || !this.currentChannel || this.isMeSpeaker()) return;
+      if (ack.success === false) {
+        this.showToast(t('v3HandFailed'), '✋');
+        return;
+      }
+      const mine = this.currentChannel.users.find((user) => String(user.user_id) === String(this.me?.user_id));
+      if (mine) mine.is_hand_raised = !raised;
+      this.currentChannel.has_raised_hands = this.currentChannel.users.some((user) => user.is_hand_raised);
+      this.showToast(raised ? t('handLowered') : t('handRaisedToast'), raised ? '👇' : '✋');
     } catch (err) {
-      this.reportApiError(err);
-      return;
-    }
-    const handBtn = document.getElementById('hand-btn');
-    if (handBtn) {
-      if (!isRaised) {
-        handBtn.classList.add('active');
-        this.showToast(t('handRaisedToast'), '✋');
-      } else {
-        handBtn.classList.remove('active');
-        this.showToast(t('handLowered'), '👇');
+      if (current()) this.reportApiError(err);
+    } finally {
+      if (this.handRaisePendingGeneration === generation) this.handRaisePendingGeneration = null;
+      if (current()) {
+        this.renderCockpit({ onlyIfChanged: true });
+        this.renderStage();
       }
     }
   }
@@ -712,7 +741,10 @@ export function recordingAllowed(this: ClubboxApp) : boolean {
 
 /** Stop and keep an active recording once its permission is gone. */
 export function syncRecordingPermission(app: ClubboxApp): void {
-    if (!audioEngine.getIsRecording() || !app.roomSession.inRoom || canRecordNow(app)) return;
+    if (!audioEngine.getIsRecording() && !audioEngine.hasProStems()) return;
+    if (!app.roomSession.inRoom || canRecordNow(app)) return;
+    audioEngine.stopProStems(true);
+    if (!audioEngine.getIsRecording()) return;
     void audioEngine.stopRecording();
     app.showToast(t('recordingRevoked'), '🔴');
   }
@@ -731,6 +763,10 @@ export function toggleRecording(this: ClubboxApp) {
     if (starting && !this.recordingAllowed()) {
       const allowed = clubhouseClient.getConfig().allowLocalRecording === true;
       this.showToast(t(allowed ? 'recordingNeedsReplay' : 'recordingNeedsConsent'), '🔴');
+      return;
+    }
+    if (starting && audioEngine.hasProStems()) {
+      this.showToast(t('proStemRecording'), '');
       return;
     }
     if (starting && !window.confirm(t('recordingConfirm'))) return;
@@ -879,6 +915,8 @@ export async function joinRoom(this: ClubboxApp, channelId: string, preset?: CHC
           joined.is_active_trending_topic_channel = listed.is_active_trending_topic_channel;
         }
       }
+      audioEngine.setFocusedRemote(null);
+      audioEngine.setAdaptiveListening(false);
       this.currentChannel = joined;
       this.pubnubSource.setChannel(joined);
       if (joined.agora_native_mute === true) agoraVoice.setNativeMuteSignalling(true);
@@ -1100,9 +1138,12 @@ async function runRelease(this: ClubboxApp, options: { skipServer?: boolean }) :
     this.privateVoice = false;
     this.privateLines = [];
     this.closeProfileDrawer();
+    audioEngine.setFocusedRemote(null);
+    audioEngine.setAdaptiveListening(false);
     audioEngine.setRoomHeard(true);
     audioEngine.stopVoiceNote();
     this.roomSession = finishLeave(this.roomSession);
+    this.handRaisePendingGeneration = null;
     this.joinInFlight = false;
     this.agoraRoleSyncing = false;
     this.acceptingInvite = false;
@@ -1112,6 +1153,7 @@ async function runRelease(this: ClubboxApp, options: { skipServer?: boolean }) :
     this.dismissedSpeakerInvite = false;
     this.closeSpeakerInvite(false);
     clubhouseClient.setHandRaised(false);
+    audioEngine.stopProStems(true);
     void audioEngine.stopRecording();
     audioEngine.armClip(false);
     audioEngine.stopMicrophone();

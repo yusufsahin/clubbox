@@ -9,7 +9,7 @@ export type AppPrefs = {
 };
 
 const DEFAULT_PREFS: AppPrefs = {
-  theme: 'dark',
+  theme: 'light',
   zoomPercent: 100,
   desktopNotifications: false,
 };

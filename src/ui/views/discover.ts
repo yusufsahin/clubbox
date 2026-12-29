@@ -161,9 +161,9 @@ export function discoverView(
       ? homeBody(home)
       : html`<p class="list-empty">${t('discoverPrompt')}</p>`;
   return html`
-    <div class="list-page" data-page="discover">
+    <div class="list-page discover-page-v3" data-page="discover">
       <div class="discover-search">
-        <input id="discover-query" type="search" value="${query}" placeholder="${t('discoverPrompt')}" />
+        <input id="discover-query" type="search" aria-label="${t('discoverPrompt')}" value="${query}" placeholder="${t('discoverPrompt')}" />
         ${query ? html`<button class="btn btn-secondary" type="button" data-action="discover-clear">${t('discoverCancel')}</button>` : ''}
       </div>
       ${query ? html`

@@ -4,7 +4,16 @@ Each task below is a self-contained prompt. Paste one task at a time into Cursor
 
 _Last reviewed: 2026-11-29 (code re-baseline, see "Re-baseline 2026-11-29" below). “Uygulandı” means the code is in the tree. “Canlı doğrulandı” means it was exercised against the official Clubhouse web session._
 
-### Next run (owner instruction, 2026-12-29 #17)
+### Next run (owner instruction, 2026-12-29 #18)
+
+- [x] Merge `feature/studio-pro-v3` (PR #10) with Phase 33 on the local branch `integrate/phase-33-studio-pro`, then **STOP** (owner runs LIVE-CHECK §6 and §7)
+  - Recording stays on the Phase 33 recorder and disk writer. The Studio Pro writer and `recordingQueue.ts` were dropped.
+  - Separate stem recordings tap the remote source, so listening volume does not affect them. Revocation, suspend and leaving discard them. Stems and the main recording exclude each other.
+  - Kept the Phase 33 Node range and Playwright version; `scripts/check-runtime.mjs` now accepts `>=` ranges.
+  - Fixed low contrast on archived conversations and the Invite to Stage button.
+  - The main README stays; the Studio Pro guide is in `docs/studio-pro/README.md`.
+
+### Previous run (owner instruction, 2026-12-29 #17)
 
 Phase 33 — Recording, diagnostics and room reliability, on branch `fix/reliability-phase-33`:
 
@@ -215,7 +224,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 
 | Order | Task | Status |
 | --- | --- | --- |
-| 000 | **Phase 33 Recording, diagnostics and room reliability** — room lifecycle, recording permission, independent record path, clips, diagnostics, disk recording, release gates | 33.1–33.12 Uygulandı; owner live check R1–R7 pending |
+| 000 | **Phase 33 Recording, diagnostics and room reliability** — room lifecycle, recording permission, independent record path, clips, diagnostics, disk recording, release gates | 33.1–33.12 Uygulandı and merged with Studio Pro V3.1; owner live check R1–R9 pending |
 | 00 | **Phase 32 Microphone, music and audio setup** — mic reliability, separate external/pad tracks, system audio, voice effects, setup wizard, persistence, live check | 32.1–32.7 Uygulandı (32.3a skipped: not reproduced); owner live check A1–A8 pending |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
 | 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |

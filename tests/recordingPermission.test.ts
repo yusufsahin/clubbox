@@ -61,3 +61,29 @@ test('no new recording starts while leaving', async () => {
   gate.resolve();
   await leaving;
 });
+
+function fakeStems() {
+  const stops: string[] = [];
+  Object.assign(audioEngine, { stemCapture: { stop: (status: string) => { stops.push(status); Object.assign(audioEngine, { stemCapture: null }); } } });
+  return stops;
+}
+
+test('separate stems are discarded when permission is revoked', () => {
+  const stops = fakeStems();
+  h.app.applyRoomUpdate(room('a'));
+  assert.deepEqual(stops, []);
+  h.app.toggleRecording();
+  assert.equal(FakeMediaRecorder.instances.length, 0);
+  assert.ok(h.ui.messages().includes(t('proStemRecording')));
+  h.app.applyRoomUpdate(room('a', { is_replay_enabled: false }));
+  assert.deepEqual(stops, ['revoked']);
+});
+
+test('separate stems are discarded on leave and on suspend', async () => {
+  const suspended = fakeStems();
+  await h.app.handleLifecycleEvent({ action: 'suspend' });
+  assert.deepEqual(suspended, ['revoked']);
+  const left = fakeStems();
+  await h.app.leaveRoom({ silent: true });
+  assert.deepEqual(left, ['revoked']);
+});

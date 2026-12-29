@@ -28,12 +28,14 @@
     "test:nocheck": "node scripts/check-nocheck.mjs",
     "test:theme-audit": "node scripts/theme-audit.mjs",
     "fixtures": "node scripts/make-fixtures.mjs",
-    "test": "npm run test:nocheck && npm run test:theme-audit && npm run test:unit && npm run test:bdd && npm run test:trace",
+    "test": "npm run test:runtime && npm run test:nocheck && npm run test:theme-audit && npm run test:unit && npm run test:bdd && npm run test:trace",
     "test:redact": "npm run test:unit",
     "lint": "eslint . && npm run api:check",
     "icons": "node scripts/make-icons.mjs",
     "dist": "npm run build && install-electron && electron-builder",
-    "dist:dir": "npm run build && install-electron && electron-builder --dir"
+    "dist:dir": "npm run build && install-electron && electron-builder --dir",
+    "runtime:check": "node scripts/check-runtime.mjs",
+    "test:runtime": "node --test scripts/check-runtime.test.mjs"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"

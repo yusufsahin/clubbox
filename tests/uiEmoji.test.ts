@@ -4,19 +4,20 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Phase 13.1 once rewrote emoji as ASCII "?" (encoding loss). Fail if that happens again
- * for the shell chrome the owner sees on every launch.
+ * Shell chrome now uses the shared SVG icon system. Keep the original
+ * encoding-loss regression guard and verify the replacement icons.
  */
-test('sidebar chrome keeps real emoji icons for the four places', () => {
+test('sidebar chrome uses shared SVG icons for the four places', () => {
   const shell = readFileSync(join(process.cwd(), 'src/ui/shellChrome.ts'), 'utf8');
   const app = readFileSync(join(process.cwd(), 'src/app/clubboxApp.ts'), 'utf8');
-  assert.match(app, /brand-icon">🎙️</);
-  assert.match(shell, /tab: 'explore'[\s\S]*?icon: '🏠'/);
-  assert.match(shell, /tab: 'discover'[\s\S]*?icon: '🔍'/);
-  assert.match(shell, /tab: 'messages'[\s\S]*?icon: '💬'/);
-  assert.match(shell, /tab: 'activity'[\s\S]*?icon: '🔔'/);
+  assert.match(app, /brand-icon">\$\{icon\('mic', 22\)\}/);
+  assert.match(shell, /tab: 'explore'[\s\S]*?icon: 'home'/);
+  assert.match(shell, /tab: 'discover'[\s\S]*?icon: 'search'/);
+  assert.match(shell, /tab: 'messages'[\s\S]*?icon: 'chat'/);
+  assert.match(shell, /tab: 'activity'[\s\S]*?icon: 'bell'/);
   assert.equal(/tab: 'soundboard'/.test(shell), false);
-  assert.match(shell, /open-settings[\s\S]*?>⚙</);
+  assert.match(shell, /open-settings[\s\S]*?\$\{icon\('settings', 18\)\}/);
+  assert.match(shell, /icon\(place\.icon, 19\)/);
   assert.equal(/icon: '\?'/.test(shell), false);
   assert.equal(/brand-icon">\?/.test(app), false);
 });

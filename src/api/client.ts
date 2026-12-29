@@ -1451,9 +1451,9 @@ export class ClubhouseApiClient {
     return this.call('active_ping', { channel: channelId });
   }
 
-  public async raiseHand(channelId: string, raise: boolean = true): Promise<ApiAck> {
+  public async raiseHand(channelId: string, raise: boolean = true, stillCurrent: () => boolean = () => true): Promise<ApiAck> {
     const result = await this.call<ApiAck>('audience_reply', { channel: channelId, raise });
-    if (!this.getSandbox()) this.handRaised = raise;
+    if (result.success !== false && stillCurrent() && !this.getSandbox()) this.handRaised = raise;
     return result;
   }
 

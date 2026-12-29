@@ -1,8 +1,9 @@
 import { t } from '../../i18n';
-import { relationshipFromStatus } from '../../api/relationship';
+import { isFriend, relationshipFromStatus } from '../../api/relationship';
 import type { CHChannelDetail, CHChatMessage, CHUser } from '../../api/types';
 import { audienceMatchesQuery } from '../../studio/audienceSearch';
 import { avatarHtml } from '../avatar';
+import { icon } from '../icons';
 import { html, type SafeHtml } from '../html';
 
 export interface StageState {
@@ -26,7 +27,10 @@ export interface StageState {
   canChangeVisibility: boolean;
   canFollow: boolean;
   audienceSearch: string;
+  focusedRemoteUid?: string | null;
+  adaptiveListening?: boolean;
   handraiseMode: 'off' | '1' | '2';
+  handRequest?: { raised: boolean; pending: boolean; available: boolean; disabled: boolean };
   visibilityMode: 'open' | 'social' | 'other';
 }
 
@@ -36,11 +40,11 @@ function unverifiedAction(): SafeHtml {
 
 export function emptyStageView(): SafeHtml {
   return html`
-    <div style="text-align:center; padding: 80px 20px;">
-      <div style="font-size:48px; margin-bottom:16px;">📻</div>
+    <div class="empty-stage-v3">
+      <div class="empty-stage-icon">${icon('mic', 32)}</div>
       <h2 style="font-size:22px; font-weight:700; margin-bottom:8px;">${t('emptyStageTitle')}</h2>
       <p style="color:var(--text-muted); max-width:440px; margin:0 auto 24px;">${t('emptyStageBody')}</p>
-      <button class="btn btn-primary" data-action="nav" data-tab="explore">🧭 ${t('exploreRooms')}</button>
+      <button class="btn btn-primary" data-action="nav" data-tab="explore">${icon('home', 18)} ${t('exploreRooms')}</button>
     </div>
   `;
 }
@@ -57,13 +61,13 @@ export function stageView(column: SafeHtml, messages: SafeHtml, chatOpen: boolea
         <aside class="stage-chat-panel">
           <div class="chat-panel-header">
             <span>${t('roomChat')}</span>
-            <button class="top-icon-btn" type="button" data-action="toggle-chat" title="${t('close')}">✕</button>
+            <button class="top-icon-btn" type="button" data-action="toggle-chat" title="${t('close')}" aria-label="${t('close')}">✕</button>
           </div>
           <div class="chat-messages-scroll" id="chat-scroll">
             ${messages}
           </div>
           <div class="chat-input-bar">
-            <input class="form-input" id="chat-input" placeholder="${t('chatPlaceholder')}" style="padding: 8px 12px; font-size: 13px;" />
+            <input class="form-input" id="chat-input" aria-label="${t('chatPlaceholder')}" placeholder="${t('chatPlaceholder')}" style="padding: 8px 12px; font-size: 13px;" />
             <button class="btn btn-primary" data-action="send-chat" style="padding: 8px 12px;">${t('send')}</button>
           </div>
         </aside>
@@ -73,9 +77,19 @@ export function stageView(column: SafeHtml, messages: SafeHtml, chatOpen: boolea
 }
 
 export function stageColumn(state: StageState): SafeHtml {
-  const speakers = state.channel.users.filter((u) => u.is_speaker);
-  const raisedHands = state.channel.users.filter((u) => !u.is_speaker && u.is_hand_raised);
-  let audience = state.channel.users.filter((u) => !u.is_speaker && !u.is_hand_raised);
+  const speakers = state.channel.users.filter((u) => u.is_speaker || u.is_moderator);
+  const moderatorSpeakers = speakers.filter((speaker) => speaker.is_moderator);
+  const otherSpeakers = speakers.filter((speaker) => !speaker.is_moderator);
+  const speakerGroups = [
+    { id: 'moderators', label: t('v3Moderators'), people: moderatorSpeakers },
+    { id: 'speakers', label: t('v3Speakers'), people: otherSpeakers },
+  ].filter((group) => group.people.length > 0);
+  const focused = speakers.find((speaker) => String(speaker.user_id) === state.focusedRemoteUid);
+  const listeners = state.channel.users.filter((u) => !u.is_speaker && !u.is_moderator);
+  const raisedHands = listeners.filter((u) => u.is_hand_raised);
+  let audience = listeners.filter((u) => !u.is_hand_raised);
+  const hand = state.handRequest;
+  const handLabel = hand?.pending ? t('v3HandPending') : hand?.raised ? t('v3LowerHand') : t('raiseHand');
   if (state.audienceSearch.trim()) {
     audience = audience.filter((user) => audienceMatchesQuery(user, state.audienceSearch));
   }
@@ -87,10 +101,29 @@ export function stageColumn(state: StageState): SafeHtml {
                 <span>${t('stageSpeakers')}</span>
                 <span class="badge">${speakers.length}</span>
               </div>
-              <span style="font-size:12px; color:var(--text-dim);">${state.audioDisconnected ? t('audioDisconnected') : t('roomAudio')}</span>
+              <div class="stage-listening-tools">
+                <button class="btn btn-secondary stage-studio-entry" type="button" data-action="open-studio-tools">${icon('headphones', 16)} ${t('v3StudioQuick')}</button>
+                <span style="font-size:12px; color:var(--text-dim);">${state.audioDisconnected ? t('audioDisconnected') : t('roomAudio')}</span>
+                <button class="listening-focus-btn" type="button" data-action="toggle-adaptive-listening" aria-pressed="${state.adaptiveListening ? 'true' : 'false'}" title="${t('adaptiveListeningHelp')}">${icon('headphones', 14)} ${t('adaptiveListening')}</button>
+              </div>
             </div>
+            ${hand ? html`
+              <div class="stage-hand-strip ${hand.raised ? 'is-raised' : ''}">
+                <div class="stage-hand-copy">
+                  <span class="stage-hand-icon">${icon('hand', 20)}</span>
+                  <div><strong>${t(hand.raised ? 'v3HandWaiting' : 'v3HandSpeak')}</strong>
+                    <p role="status">${t(hand.pending ? 'v3HandPending' : !hand.available ? 'availableInClubhouseApp' : hand.raised ? 'v3HandWaitingHelp' : hand.disabled ? 'handOff' : 'v3HandSpeakHelp')}</p></div>
+                </div>
+                ${hand.available ? html`<button type="button" class="btn ${hand.raised ? 'btn-secondary' : 'btn-primary'} stage-hand-action"
+                  data-action="toggle-stage-hand" aria-pressed="${hand.raised ? 'true' : 'false'}" aria-busy="${hand.pending ? 'true' : 'false'}"
+                  ${hand.pending || (hand.disabled && !hand.raised) ? 'disabled' : ''}>${icon('hand', 16)} ${handLabel}</button>` : ''}
+              </div>` : ''}
+            ${focused ? html`<p class="listening-focus-note" role="status">${t('listeningFocusSelected', { name: focused.name })}</p>` : ''}
+            <div class="stage-speaker-groups">${speakerGroups.map((group) => html`
+            <section class="stage-people-group" data-stage-group="${group.id}" style="width:min(100%, ${Math.min(group.people.length, 10) * 136 - 8}px);">
+              <h3 class="stage-group-label">${group.label} <span>${group.people.length}</span></h3>
             <div class="speakers-grid">
-              ${speakers.map((speaker) => html`
+              ${group.people.map((speaker) => html`
                 <div class="speaker-card ${speaker.is_speaking ? 'speaking' : ''} ${speaker.user_id === state.me?.user_id ? 'me-speaker' : ''}" data-action="open-profile" data-user-id="${speaker.user_id}">
                   <div class="avatar-wrapper">
                     ${avatarHtml(speaker, 82, 'avatar-img')}
@@ -100,8 +133,16 @@ export function stageColumn(state: StageState): SafeHtml {
                       <button class="speaker-follow-btn" type="button" data-action="follow-user" data-user-id="${speaker.user_id}" title="${t('relationshipNone')}">+</button>
                     ` : ''}
                   </div>
-                  <div class="speaker-name">${speaker.name}${state.channel.creator_user_profile_id === speaker.user_id ? html` <span class="host-tag">${t('host')}</span>` : ''}</div>
+                  <div class="speaker-name" title="${speaker.name}">${speaker.name}</div>
+                  <div class="stage-role-line">${state.channel.creator_user_profile_id === speaker.user_id ? html`<span class="host-tag">${t('host')}</span>` : speaker.is_moderator ? html`<span>${t('moderator')}</span>` : ''}</div>
                   ${speaker.username ? html`<div class="speaker-handle">@${speaker.username}</div>` : ''}
+                  ${state.me && speaker.user_id !== state.me.user_id ? html`
+                    <button type="button" class="listening-focus-btn" data-action="focus-speaker" data-user-id="${speaker.user_id}"
+                      aria-pressed="${String(speaker.user_id) === state.focusedRemoteUid ? 'true' : 'false'}"
+                      aria-label="${t('listeningFocusLabel', { name: speaker.name })}" title="${t('listeningFocusHelp')}">
+                      ${icon('headphones', 14)} ${t('listeningFocus')}
+                    </button>
+                  ` : ''}
                   ${state.moderator && speaker.user_id !== state.me?.user_id && !(state.canMute || state.canMod || state.canMoveToAudience || state.canBlock) ? unverifiedAction() : ''}
                   ${state.moderator && speaker.user_id !== state.me?.user_id && (state.canMute || state.canMod || state.canMoveToAudience || state.canBlock) ? html`
                     <button class="speaker-menu-btn" data-action="speaker-menu" data-user-id="${speaker.user_id}" title="${t('speakerActions')}">⋯</button>
@@ -117,29 +158,33 @@ export function stageColumn(state: StageState): SafeHtml {
                 </div>
               `)}
             </div>
+            </section>
+            `)}</div>
           </div>
 
           ${raisedHands.length > 0 ? html`
-            <div>
-              <div class="stage-header" style="margin-bottom:16px;">
+            <section class="stage-audience-section stage-raised-section" data-stage-group="raised">
+              <div class="stage-header" style="margin-bottom:12px;">
                 <div class="section-title">
-                    <span>${t('raisedHands')}</span>
+                    <span>${icon('hand', 18)} ${t('raisedHands')}</span>
                   <span class="badge">${raisedHands.length}</span>
                 </div>
               </div>
               <div class="audience-grid">
                 ${raisedHands.map((listener) => html`
-                  <div class="audience-card" data-action="open-profile" data-user-id="${listener.user_id}">
+                  <div class="audience-card hand-raised" data-action="open-profile" data-user-id="${listener.user_id}">
                     <div class="audience-avatar-wrapper">
                       ${avatarHtml(listener, 52, 'audience-avatar-img')}
+                      <span class="stage-raised-badge" aria-label="${t('raisedHands')}">${icon('hand', 12)}</span>
                     </div>
-                    <div class="audience-name">${listener.name} ✋</div>
+                    <div class="audience-name">${listener.name}</div>
+                    ${listener.user_id === state.me?.user_id ? html`<span class="stage-self-tag">${t('v3You')}</span>` : ''}
                     ${listener.is_invited_to_speak ? html`<div class="invited-tag">${t('invited')}</div>` : ''}
-                    ${state.moderator ? (state.canInvite ? html`<button class="invite-stage-btn" data-action="invite-stage" data-user-id="${listener.user_id}">${t('inviteToStage')}</button>` : unverifiedAction()) : ''}
+                    ${state.moderator && listener.user_id !== state.me?.user_id && !listener.is_invited_to_speak ? (state.canInvite ? html`<button class="invite-stage-btn" data-action="invite-stage" data-user-id="${listener.user_id}">${t('inviteToStage')}</button>` : unverifiedAction()) : ''}
                   </div>
                 `)}
               </div>
-            </div>
+            </section>
           ` : ''}
 
           ${audienceSections(audience, state)}
@@ -155,9 +200,10 @@ function listenerCards(listeners: CHUser[], state: StageState): SafeHtml {
           <div class="audience-avatar-wrapper">
             ${avatarHtml(listener, 52, 'audience-avatar-img')}
           </div>
-          <div class="audience-name">${listener.name}</div>
+          <div class="audience-name" title="${listener.name}">${listener.name}</div>
+          ${listener.user_id === state.me?.user_id ? html`<span class="stage-self-tag">${t('v3You')}</span>` : ''}
           ${listener.is_invited_to_speak ? html`<div class="invited-tag">${t('invited')}</div>` : ''}
-          ${state.moderator ? (state.canInvite ? html`<button class="invite-stage-btn" data-action="invite-stage" data-user-id="${listener.user_id}">${t('inviteToStage')}</button>` : unverifiedAction()) : ''}
+          ${state.moderator && listener.user_id !== state.me?.user_id && !listener.is_invited_to_speak ? (state.canInvite ? html`<button class="invite-stage-btn" data-action="invite-stage" data-user-id="${listener.user_id}">${t('inviteToStage')}</button>` : unverifiedAction()) : ''}
         </div>
       `)}
     </div>
@@ -166,8 +212,8 @@ function listenerCards(listeners: CHUser[], state: StageState): SafeHtml {
 
 function audienceSection(title: string, listeners: CHUser[], state: StageState, showSearch: boolean): SafeHtml {
   return html`
-    <div>
-      <div class="stage-header" style="margin-bottom:16px;">
+    <section class="stage-audience-section" data-stage-group="${showSearch ? 'audience' : 'friends'}">
+      <div class="stage-header" style="margin-bottom:12px;">
         <div class="section-title">
           <span>${title}</span>
           <span class="badge">${listeners.length}</span>
@@ -177,7 +223,8 @@ function audienceSection(title: string, listeners: CHUser[], state: StageState, 
         ` : ''}
       </div>
       ${listenerCards(listeners, state)}
-    </div>
+      ${listeners.length === 0 && state.audienceSearch.trim() ? html`<p class="list-note">${t('v3NoListeners')}</p>` : ''}
+    </section>
   `;
 }
 
@@ -189,13 +236,13 @@ function showFollow(user: CHUser, state: StageState): boolean {
 
 function audienceSections(listeners: CHUser[], state: StageState): SafeHtml {
   // A house-member section waits until a capture marks membership on each user.
-  // is_following is not a friend marker. Only a mapped follow_status splits the room.
-  const friends = listeners.filter((listener) => relationshipFromStatus(listener.follow_status) === 'friends');
+  // Use the documented mutual relationship, not a guessed speaker-follow marker.
+  const friends = listeners.filter(isFriend);
   if (friends.length === 0) return audienceSection(t('audience'), listeners, state, true);
-  const others = listeners.filter((listener) => relationshipFromStatus(listener.follow_status) !== 'friends');
+  const others = listeners.filter((listener) => !isFriend(listener));
   return html`
     ${audienceSection(t('friendsHere'), friends, state, false)}
-    ${others.length > 0 ? audienceSection(t('audience'), others, state, true) : ''}
+    ${audienceSection(t('audience'), others, state, true)}
   `;
 }
 

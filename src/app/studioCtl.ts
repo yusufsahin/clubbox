@@ -36,7 +36,7 @@ export function setupHotkeys(this: ClubboxApp) {
       void this.assignShortcut(this.recordingShortcut, accelerator);
     }, true);
     window.addEventListener('keydown', (e) => {
-      if (this.recordingShortcut || isTextPromptOpen()) return;
+      if (this.recordingShortcut || isTextPromptOpen() || document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       if (target?.id === 'chat-input' && e.key === 'Enter') {
         e.preventDefault();
@@ -97,9 +97,9 @@ export function setupHotkeys(this: ClubboxApp) {
           return;
         }
         this.toggleMute();
-      } else if (e.key === 'h' || e.key === 'H') {
+      } else if ((e.key === 'h' || e.key === 'H') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        this.toggleHandRaise();
+        if (!e.repeat) void this.toggleHandRaise();
       } else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         audioEngine.stopAllSounds();
@@ -156,7 +156,7 @@ export function handleGlobalShortcut(this: ClubboxApp, action: string) : void {
       return;
     }
     if (action === 'declineInvite') {
-      this.closeSpeakerInvite();
+      void this.declineSpeakerInvite();
       return;
     }
     const pad = /^pad([1-9])$/.exec(action);

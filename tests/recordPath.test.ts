@@ -11,7 +11,7 @@ function add(uid = '7') {
   audioEngine.addRemoteTrack(uid, new FakeMediaTrack() as unknown as MediaStreamTrack);
   return nodes(uid);
 }
-const nodes = (uid = '7') => e.remoteNodes.get(uid) as { source: FakeNode; gain: FakeNode; panner: FakeNode | null };
+const nodes = (uid = '7') => e.remoteNodes.get(uid) as { source: FakeNode; gain: FakeNode; focusGain: FakeNode; panner: FakeNode | null };
 
 afterEach(() => {
   audioEngine.clearRemoteTracks();
@@ -39,25 +39,25 @@ test('remote audio never reaches a send bus', () => {
 });
 
 test('spatial audio rewires only the listening branch', () => {
-  const { source, gain } = add();
+  const { source, focusGain } = add();
   audioEngine.setSpatialAudioEnabled(true);
   assert.equal(nodes().source, source);
   assert.ok(nodes().panner);
-  assert.equal(gain.outputs.has(e.masterGain), false);
+  assert.equal(focusGain.outputs.has(e.masterGain), false);
   assert.equal(reaches(nodes().panner!, e.recordMix), false);
   const panner = nodes().panner!;
   audioEngine.setSpatialAudioEnabled(false);
   assert.equal(nodes().source, source);
   assert.equal(panner.outputs.size, 0);
-  assert.ok(gain.outputs.has(e.masterGain));
+  assert.ok(focusGain.outputs.has(e.masterGain));
   assert.ok(source.outputs.has(e.recordMix));
 });
 
 test('removing a remote track disconnects both branches', () => {
   audioEngine.setSpatialAudioEnabled(true);
-  const { source, gain, panner } = add();
+  const { source, gain, focusGain, panner } = add();
   audioEngine.removeRemoteTrack('7');
-  for (const node of [source, gain, panner!]) assert.equal(node.outputs.size, 0);
+  for (const node of [source, gain, focusGain, panner!]) assert.equal(node.outputs.size, 0);
 });
 
 test('a muted microphone stays out of the recording', async () => {

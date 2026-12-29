@@ -10,7 +10,7 @@ Feature: Room-centred controls
   @RH-15
   Scenario: The room bar holds the in-room tools
     Given I am in the room "Tech Talk"
-    Then the room bar shows, in order, the room title, "Mic", "Hand", "Reactions", "Sounds", "Record", "Chat", "Details" and "Leave"
+    Then the room bar shows, in order, the room title, "Mic", "Raise Hand", "Reactions", "Sounds", "Record", "Chat", "Details" and "Leave"
     And the room bar has a "Music Mode" button and a "Hear myself" button
 
   @ST-3

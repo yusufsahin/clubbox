@@ -81,6 +81,7 @@ export function roomDetailsPanel(state: RoomDetailsState): SafeHtml {
           <input type="checkbox" id="room-spatial-audio" data-action="toggle-spatial-audio" ${state.spatialAudio ? 'checked' : ''} />
           ${t('spatialAudio')}
         </label>
+        <button type="button" class="btn btn-secondary" data-action="open-studio-tools">${t('studioToolsTitle')}</button>
         <label class="form-label" for="room-mic-gain">${t('micLevel')}</label>
         <input type="range" id="room-mic-gain" min="0" max="1" step="0.05" value="${String(state.micVolume)}" />
 

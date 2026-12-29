@@ -23,10 +23,16 @@ import {
   type VoiceEffectState,
 } from './voiceEffects';
 import { encodeStereoWav } from './wav';
+import { nextListeningGain } from './adaptiveListening';
+import { createStudioChain, readStudioDsp, sanitizeStudioDsp, spatialPan, type StudioChain, type StudioDspSettings } from './studioDsp';
+import { advanceDuckHold, createProNode, proEnabled, readPro, sanitizePro, type ProSettings, type DuckHold } from './studioPro';
+import { StemCapture, MAX_STEMS } from './stemCapture';
 
 type RemoteAudioNodes = {
   source: MediaStreamAudioSourceNode;
   gain: GainNode;
+  focusGain: GainNode;
+  listeningMeter?: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer>; gain: number };
   panner: StereoPannerNode | null;
 };
 
@@ -69,6 +75,14 @@ export class AudioEngine {
   public lastExternalCapture: 'device' | 'system' | null = null;
   private broadcastEffect: EffectChain | null = null;
   private monitorEffect: EffectChain | null = null;
+  private studioChain: StudioChain | null = null;
+  private studioSettings = readStudioDsp();
+  private proSettings = readPro();
+  private proNode: AudioWorkletNode | null = null;
+  private proWireGeneration = 0;
+  private proStatus: 'off'|'loading'|'active'|'unavailable' = 'off';
+  private duckHold: DuckHold = { speaking:false, until:0 };
+  private stemCapture: StemCapture | null = null;
   private clipNode: AudioWorkletNode | null = null;
   private clipReady: Promise<boolean> | null = null;
   private clipArmed = false;
@@ -85,6 +99,9 @@ export class AudioEngine {
   });
   private remoteNodes = new Map<string, RemoteAudioNodes>();
   private roomHeard = true;
+  private focusedRemoteUid: string | null = null;
+  private adaptiveListening = false;
+  private listeningTimer: ReturnType<typeof setInterval> | null = null;
   private voiceNote: AudioBufferSourceNode | null = null;
   private voiceEffects: VoiceEffectState = defaultVoiceEffectState();
   private spatialAudioEnabled = false;
@@ -372,6 +389,7 @@ export class AudioEngine {
   public async setMusicMode(enabled: boolean): Promise<boolean> {
     if (this.isMusicMode === enabled) return this.isMusicMode;
     this.isMusicMode = enabled;
+    this.wireStudioMonitor();
     // Agora owns the live mic — republish applies the new encoder/AEC. A second
     // getUserMedia here steals the device and leaves speech processing on the wire.
     if (!this.micOwnedExternally && (this.isMicrophoneLive() || this.micStartPromise)) {
@@ -488,6 +506,7 @@ export class AudioEngine {
 
   public addRemoteTrack(uid: string | number, track: MediaStreamTrack): void {
     const key = String(uid);
+    this.stopProStems(true);
     this.removeRemoteTrack(key);
 
     const ctx = this.initContextIfNeeded();
@@ -497,23 +516,31 @@ export class AudioEngine {
     source.connect(gain);
     // Recording bypasses listening volume, room mute and spatial pan (RL-11).
     source.connect(this.recordMix!);
-    const nodes: RemoteAudioNodes = { source, gain, panner: null };
+    const focusGain = ctx.createGain();
+    focusGain.gain.value = this.focusMultiplier(key);
+    gain.connect(focusGain);
+    const nodes: RemoteAudioNodes = { source, gain, focusGain, panner: null };
     this.wireListening(key, nodes);
     this.remoteNodes.set(key, nodes);
+    if (this.adaptiveListening) {
+      this.attachListeningMeter(nodes);
+      this.syncListeningTimer();
+    }
+    if (key === this.focusedRemoteUid) this.refreshFocusGains();
   }
 
   private wireListening(key: string, nodes: RemoteAudioNodes): void {
     const ctx = this.ctx!;
-    this.safeDisconnect(nodes.gain);
+    this.safeDisconnect(nodes.focusGain);
     this.safeDisconnect(nodes.panner);
     nodes.panner = null;
     if (this.spatialAudioEnabled && typeof ctx.createStereoPanner === 'function') {
       nodes.panner = ctx.createStereoPanner();
-      nodes.panner.pan.value = panForUid(key);
-      nodes.gain.connect(nodes.panner);
+      nodes.panner.pan.value = spatialPan(panForUid(key), this.studioSettings.spatialWidth);
+      nodes.focusGain.connect(nodes.panner);
       nodes.panner.connect(this.masterGain!);
     } else {
-      nodes.gain.connect(this.masterGain!);
+      nodes.focusGain.connect(this.masterGain!);
     }
   }
 
@@ -521,10 +548,15 @@ export class AudioEngine {
     const key = String(uid);
     const nodes = this.remoteNodes.get(key);
     if (!nodes) return;
+    this.stopProStems(true);
+    this.detachListeningMeter(nodes);
     this.safeDisconnect(nodes.source);
     this.safeDisconnect(nodes.gain);
+    this.safeDisconnect(nodes.focusGain);
     this.safeDisconnect(nodes.panner);
     this.remoteNodes.delete(key);
+    this.syncListeningTimer();
+    if (key === this.focusedRemoteUid) this.refreshFocusGains();
   }
 
   public clearRemoteTracks(): void {
@@ -607,6 +639,98 @@ export class AudioEngine {
     const nodes = this.remoteNodes.get(key);
     if (!nodes || !this.ctx) return;
     nodes.gain.gain.setTargetAtTime(this.heardGain(key), this.ctx.currentTime, 0.02);
+    if (key === this.focusedRemoteUid) this.refreshFocusGains();
+  }
+
+  /** Session-scoped listening preference. Does not change other users or recording. */
+  public setFocusedRemote(uid: string | number | null): void {
+    const next = uid === null ? null : String(uid);
+    if (this.focusedRemoteUid === next) return;
+    this.focusedRemoteUid = next;
+    this.refreshFocusGains();
+  }
+
+  public getFocusedRemote(): string | null {
+    return this.focusedRemoteUid;
+  }
+
+  private focusMultiplier(key: string): number {
+    const target = this.focusedRemoteUid;
+    // Fail open while the selected track is unavailable or manually turned down to zero.
+    if (target === null || !this.remoteNodes.has(target) || this.getRemoteVolume(target) === 0) return 1;
+    return key === target ? 1 : 0.125; // approx. -18 dB; never boosts or overrides mute.
+  }
+
+  private refreshFocusGains(): void {
+    if (!this.ctx) return;
+    for (const [key, nodes] of this.remoteNodes) {
+      nodes.focusGain.gain.setTargetAtTime(this.focusMultiplier(key) * (nodes.listeningMeter?.gain ?? 1), this.ctx.currentTime, 0.04);
+    }
+  }
+
+  /** Opt-in per room. Only the monitor branch changes; recording remains untouched. */
+  public setAdaptiveListening(enabled: boolean): void {
+    if (this.adaptiveListening === enabled) return;
+    this.adaptiveListening = enabled;
+    for (const nodes of this.remoteNodes.values()) {
+      if (enabled) this.attachListeningMeter(nodes);
+      else this.detachListeningMeter(nodes);
+    }
+    this.syncListeningTimer();
+    this.refreshFocusGains();
+  }
+
+  public getAdaptiveListening(): boolean {
+    return this.adaptiveListening;
+  }
+
+  private attachListeningMeter(nodes: RemoteAudioNodes): void {
+    if (!this.ctx || nodes.listeningMeter) return;
+    // Analysis tap reads the original remote signal, never the mic or recording bus.
+    let analyser: AnalyserNode | null = null;
+    try {
+      analyser = this.ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      const samples = new Float32Array(analyser.fftSize);
+      nodes.source.connect(analyser);
+      nodes.listeningMeter = { analyser, samples, gain: 1 };
+    } catch {
+      this.safeDisconnect(analyser);
+    }
+  }
+
+  private detachListeningMeter(nodes: RemoteAudioNodes): void {
+    const meter = nodes.listeningMeter;
+    if (!meter) return;
+    try { nodes.source.disconnect(meter.analyser); } catch { /* already disconnected */ }
+    this.safeDisconnect(meter.analyser);
+    delete nodes.listeningMeter;
+  }
+
+  private syncListeningTimer(): void {
+    const active = this.adaptiveListening && [...this.remoteNodes.values()].some((node) => node.listeningMeter);
+    if (active && this.listeningTimer === null) {
+      this.listeningTimer = setInterval(() => this.updateListeningLevels(), 125);
+    } else if (!active && this.listeningTimer !== null) {
+      clearInterval(this.listeningTimer);
+      this.listeningTimer = null;
+    }
+  }
+
+  private updateListeningLevels(): void {
+    if (!this.adaptiveListening || this.ctx?.state !== 'running') return;
+    for (const nodes of this.remoteNodes.values()) {
+      const meter = nodes.listeningMeter;
+      if (!meter) continue;
+      try {
+        meter.analyser.getFloatTimeDomainData(meter.samples);
+        meter.gain = nextListeningGain(meter.samples, meter.gain);
+      } catch {
+        // Measurement errors must not affect the underlying audio graph.
+        meter.gain = 1;
+      }
+    }
+    this.refreshFocusGains();
   }
 
   public setRoomHeard(heard: boolean): void {
@@ -678,8 +802,11 @@ export class AudioEngine {
   }
 
   private disposeMicEffects(): void {
+    this.disposeProMonitor();
     this.broadcastEffect?.dispose();
     this.monitorEffect?.dispose();
+    this.studioChain?.dispose();
+    this.studioChain = null;
     this.broadcastEffect = null;
     this.monitorEffect = null;
   }
@@ -704,11 +831,76 @@ export class AudioEngine {
     this.broadcastEffect.output.connect(this.voiceDest);
 
     this.micGain.connect(this.monitorEffect.input);
-    this.monitorEffect.output.connect(this.monitorGain);
-    if (this.monitorEnabled && this.masterGain) {
-      this.monitorGain.connect(this.masterGain);
-    }
+    this.wireStudioMonitor();
+    if (this.monitorEnabled && this.masterGain) this.monitorGain.connect(this.masterGain);
   }
+
+  private disposeProMonitor(): void {
+    this.proWireGeneration++;
+    this.proNode?.disconnect(); this.proNode = null; this.proStatus = 'off';
+  }
+
+  private wireStudioMonitor(): void {
+    this.disposeProMonitor();
+    if (!this.ctx || !this.monitorEffect || !this.monitorGain) return;
+    // These additions never modify the publish or recording branches.
+    this.safeDisconnect(this.monitorEffect.output);
+    this.studioChain?.dispose(); this.studioChain = null;
+    const ctx = this.ctx, monitor = this.monitorGain;
+    let tail = this.monitorEffect.output;
+    if (this.studioSettings.enabled && !this.isMusicMode) {
+      this.studioChain = createStudioChain(ctx, this.studioSettings);
+      tail.connect(this.studioChain.input); tail = this.studioChain.output;
+    }
+    tail.connect(monitor);
+    if (!proEnabled(this.proSettings) || this.isMusicMode) return;
+    const generation = this.proWireGeneration, source = tail;
+    this.proStatus = 'loading';
+    void createProNode(ctx,this.proSettings).then(node=>{
+      if(generation!==this.proWireGeneration){node.disconnect();return;}
+      // Keep dry path until a valid worklet is ready; restore on processor failure.
+      try {
+        source.connect(node); node.connect(monitor); source.disconnect(monitor);
+        this.proNode=node; this.proStatus='active';
+        node.onprocessorerror=()=>{
+          if(this.proNode!==node)return;
+          try{source.disconnect(node);}catch{/* disconnected */}
+          node.disconnect();this.proNode=null;source.connect(monitor);this.proStatus='unavailable';
+        };
+      }catch{
+        try{source.disconnect(node);}catch{/* disconnected */}
+        node.disconnect();this.proStatus='unavailable';
+      }
+    }).catch(()=>{if(generation===this.proWireGeneration)this.proStatus='unavailable';});
+  }
+
+  public getProSettings(): ProSettings { return {...this.proSettings}; }
+  public getProStatus(): string { return this.proStatus; }
+  public setProSettings(settings:ProSettings):void {
+    this.proSettings=sanitizePro(settings);this.duckHold={speaking:false,until:0};
+    if(this.micGain)this.wireStudioMonitor();
+  }
+
+  /** Audio graph inspection only; do not expose device IDs or enable capture. */
+  public getProRouting() {
+    return {mic:this.getDoctorState().mic, monitor:this.monitorEnabled, external:this.isExternalActive(), externalMonitor:this.externalMonitor,
+      externalMuted:this.externalMuted, externalVolume:this.externalVolume, duck:this.externalDuckEnabled, duckDb:this.externalDuckDb,
+      remoteCount:this.remoteNodes.size, roomHeard:this.roomHeard, recording:this.recorder.state, stems:!!this.stemCapture};
+  }
+
+  public getProStemKeys():string[] { return [...this.remoteNodes.keys()].sort(); }
+  public startProStems(speakers: {key:string;label:string}[], allowed:()=>boolean): StemCapture|null {
+    if(!this.ctx || this.ctx.state!=='running' || this.recorder.state!=='idle' || this.stemCapture || !allowed() || speakers.length<1 || speakers.length>MAX_STEMS)return null;
+    const keys=speakers.map(s=>s.key).sort();
+    if(new Set(keys).size!==keys.length || JSON.stringify(keys)!==JSON.stringify(this.getProStemKeys()))return null;
+    const graph=speakers.map(s=>({key:s.key,label:s.label,node:this.remoteNodes.get(s.key)!.source}));
+    const valid=()=>allowed() && graph.every(s=>this.remoteNodes.get(s.key)?.source===s.node) && JSON.stringify(keys)===JSON.stringify(this.getProStemKeys());
+    const capture=new StemCapture(valid);this.stemCapture=capture;
+    void capture.done.then(()=>{if(this.stemCapture===capture)this.stemCapture=null;});
+    return capture.start(this.ctx,graph)?capture:null;
+  }
+  public hasProStems():boolean { return !!this.stemCapture; }
+  public stopProStems(revoked=false):void { this.stemCapture?.stop(revoked?'revoked':'complete'); }
 
   public pickVoiceEffect(effect: VoiceEffectId): void {
     this.voiceEffects = pickEffect(this.voiceEffects, effect);
@@ -741,6 +933,28 @@ export class AudioEngine {
 
   public getBroadcastEffect(): VoiceEffectId {
     return this.voiceEffects.applied;
+  }
+
+  public getStudioSettings(): StudioDspSettings { return { ...this.studioSettings }; }
+
+  public setStudioSettings(settings: StudioDspSettings): void {
+    const previous = this.studioSettings;
+    this.studioSettings = sanitizeStudioDsp(settings);
+    if (this.micGain && Object.keys(previous).some(key => key !== 'spatialWidth'
+      && previous[key as keyof StudioDspSettings] !== this.studioSettings[key as keyof StudioDspSettings])) {
+      this.wireStudioMonitor();
+    }
+    for (const [uid, nodes] of this.remoteNodes) {
+      if (nodes.panner && this.ctx) nodes.panner.pan.setTargetAtTime(spatialPan(panForUid(uid), this.studioSettings.spatialWidth), this.ctx.currentTime, .03);
+    }
+  }
+
+  public getDoctorState(): { mic: 'live' | 'missing' | 'muted'; context: 'running' | 'suspended' | 'closed' | 'unknown' } {
+    // Reading status must not call getMicrophoneMediaTrack(), which enables a disabled track.
+    const track = this.micStream?.getAudioTracks().find(t => t.readyState === 'live');
+    const state = this.ctx?.state;
+    return { mic: !track ? 'missing' : track.muted || !track.enabled ? 'muted' : 'live',
+      context: state === 'running' || state === 'suspended' || state === 'closed' ? state : 'unknown' };
   }
 
   public setSpatialAudioEnabled(enabled: boolean): void {
@@ -858,7 +1072,9 @@ export class AudioEngine {
 
   private tickExternalDuck(micLevel: number): void {
     if (!this.externalStream && !this.externalSource) return;
-    const speaking = this.externalDuckEnabled && !this.isMuted && micLevel >= VOICE_DUCK_THRESHOLD;
+    const now = performance.now();
+    this.duckHold = advanceDuckHold(this.duckHold,now,micLevel,this.isMuted || !this.externalDuckEnabled,this.proSettings);
+    const speaking = this.externalDuckEnabled && !this.isMuted && (this.proSettings.duckPro ? this.duckHold.speaking : micLevel >= VOICE_DUCK_THRESHOLD);
     this.externalDuckState = stepDuckEnvelope(
       this.externalDuckState,
       performance.now(),
@@ -1606,6 +1822,7 @@ export class AudioEngine {
   }
 
   public startRecording(name = ''): boolean {
+    if (this.stemCapture) return false;
     return this.recorder.start(name);
   }
 
@@ -1614,6 +1831,7 @@ export class AudioEngine {
   }
 
   public toggleRecording(name = ''): boolean {
+    if (this.stemCapture) return false;
     return this.recorder.toggle(name);
   }
 

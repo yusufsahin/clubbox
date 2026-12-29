@@ -90,6 +90,32 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: Studio tools keep an active recording running`, async () => {
+    const s = await open(theme);
+    try {
+      await enterRoom(s.page);
+      await startRecording(s.page);
+      await s.page.locator('[data-action="open-studio-tools"]').first().click();
+      const tools = s.page.locator('#studio-tools-dialog');
+      await tools.locator('[data-studio-tab="recording"]').click();
+      await expect(tools.locator('[data-stem-start]')).toBeDisabled();
+      await s.page.screenshot({ path: path.join(shotDir, `${theme}-studio-recording.png`), animations: 'disabled' });
+      await s.page.keyboard.press('r');
+      await s.page.keyboard.press('Control+t');
+      await expect(s.page.locator('#text-prompt')).toHaveCount(0);
+      await s.page.keyboard.press('Escape');
+      await expect(tools).toHaveCount(0);
+      await expect(s.page.locator('#rec-banner')).toBeVisible();
+      await s.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await s.page.keyboard.press('r');
+      await waitForFile(s.saved, '.webm');
+    } finally {
+      await s.app.close();
+    }
+  });
+}
+
 test('a clip needs 5 seconds and survives a room update', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clubbox-clip-'));
   const child = spawn(require('electron') as string, [path.join(process.cwd(), 'tests/e2e/clipDriver.cjs')], {
