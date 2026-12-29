@@ -83,20 +83,29 @@ function cableKey(label: string): string {
   return '';
 }
 
-/** True when playing into `output` comes back through `input`. */
-function formsLoop(inputId: string, outputId: string, devices: AudioSetupDevices): boolean {
-  if (!inputId || inputId === SYSTEM_AUDIO_DEVICE_ID) return false;
+/**
+ * 'loop' when playing into `output` comes back through `input`. 'shared' when two devices
+ * without a known cable label sit on the same hardware, which may or may not loop.
+ */
+function loopRisk(inputId: string, outputId: string, devices: AudioSetupDevices): 'none' | 'shared' | 'loop' {
+  if (!inputId || inputId === SYSTEM_AUDIO_DEVICE_ID) return 'none';
   const input = resolve(inputId, devices.inputs);
   const output = resolve(outputId, devices.outputs);
-  if (input && input === output) return true;
+  if (input && input === output) return 'loop';
   const source = findDevice(inputId, devices.inputs);
   const sink = findDevice(outputId, devices.outputs);
-  if (!source || !sink) return false;
+  if (!source || !sink) return 'none';
   const sourceKey = cableKey(source.label);
   const sinkKey = cableKey(sink.label);
   // Windows can group a cable with unrelated hardware, so a known cable label wins.
-  if (sourceKey || sinkKey) return sourceKey === sinkKey;
-  return !!source.groupId && source.groupId === sink.groupId;
+  if (sourceKey || sinkKey) return sourceKey === sinkKey ? 'loop' : 'none';
+  return source.groupId && source.groupId === sink.groupId ? 'shared' : 'none';
+}
+
+/** A risk the owner may accept; unlike a block it does not stop Apply. */
+export function audioSetupWarning(draft: AudioSetupDraft, devices: AudioSetupDevices = NO_DEVICES): 'shared-device' | null {
+  if (draft.kind !== 'clubbox-mix') return null;
+  return loopRisk(draft.externalId, draft.speakerId, devices) === 'shared' ? 'shared-device' : null;
 }
 
 function sameInput(a: string, b: string, inputs: AudioDeviceOption[]): boolean {
@@ -118,7 +127,7 @@ export function validateAudioSetup(draft: AudioSetupDraft, devices: AudioSetupDe
     return systemAudioSafe(draft.speakerId, devices.outputs) ? null : 'system-audio-echo';
   }
   if (sameInput(draft.micId, draft.externalId, devices.inputs)) return 'same-cable-mic-external';
-  if (formsLoop(draft.externalId, draft.speakerId, devices)) return 'speakers-on-cable';
+  if (loopRisk(draft.externalId, draft.speakerId, devices) === 'loop') return 'speakers-on-cable';
   return null;
 }
 
@@ -154,16 +163,17 @@ export function planCableCheck(input: {
   const { draft } = input;
   const source = cableCheckDeviceId(draft);
   const speakerKnown = !isAlias(draft.speakerId) || !!resolve(draft.speakerId, lists.outputs);
+  const risk = loopRisk(source || 'default', draft.speakerId, lists);
   const loopFree = source === SYSTEM_AUDIO_DEVICE_ID
     ? systemAudioSafe(draft.speakerId, lists.outputs)
-    : speakerKnown && !formsLoop(source || 'default', draft.speakerId, lists);
+    : speakerKnown && risk !== 'loop';
   const formatOk = (input.channelCount ?? 0) >= 2 && (input.sampleRate ?? 0) >= 44100;
   const signal = input.signalHeard === true;
   return [
     { id: 'cable-found', ok: cableFound, warn: duplicate },
     { id: 'signal', ok: signal, warn: false },
     { id: 'format', ok: formatOk, warn: false },
-    { id: 'loop-guard', ok: loopFree, warn: false },
+    { id: 'loop-guard', ok: loopFree, warn: loopFree && risk === 'shared' },
     input.inRoom
       ? { id: 'send-path', ok: (input.sendBitrate ?? 0) > 0, warn: false }
       : { id: 'send-path', ok: false, warn: false, pending: true },

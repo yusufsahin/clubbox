@@ -13,7 +13,8 @@ import type { CHChannelDetail, CHChatMessage } from './types.ts';
 export type RealtimeRoomCallbacks = {
   onChannelUpdate?: (detail: CHChannelDetail) => void;
   onChatMessage?: (message: CHChatMessage) => void;
-  onReaction?: (emoji: string, targetName: string) => void;
+  onReaction?: (emoji: string, targetName: string, fromName: string) => void;
+  onTitleChange?: (title: string) => void;
   onInvite?: () => void;
   onMutedByModerator?: () => void;
   onRoomEnded?: () => void;
@@ -60,6 +61,7 @@ export class RealtimeRoomCoordinator {
   private unsubStatus: (() => void) | null = null;
   private spareToken: string | null = null;
   private authRecoveryStopped = false;
+  private seenReactions = new Set<string>();
 
   constructor(deps: RealtimeRoomCoordinatorDeps) {
     this.client = deps.client;
@@ -123,6 +125,7 @@ export class RealtimeRoomCoordinator {
     this.hub.unsubscribe();
     this.channel = null;
     this.chatMessages = [];
+    this.seenReactions.clear();
     this.authRecoveryStopped = false;
     this.spareToken = null;
   }
@@ -254,8 +257,21 @@ export class RealtimeRoomCoordinator {
       return;
     }
 
+    if (parsed.kind === 'title_changed') {
+      this.channel = { ...this.channel, topic: parsed.title };
+      this.callbacks.onTitleChange?.(parsed.title);
+      return;
+    }
+
     if (parsed.kind === 'channel_reaction') {
-      this.callbacks.onReaction?.(parsed.emoji, parsed.targetName);
+      // Sending already confirmed my own reaction.
+      if (parsed.fromId != null && parsed.fromId === this.myUserId) return;
+      if (parsed.messageId) {
+        if (this.seenReactions.has(parsed.messageId)) return;
+        if (this.seenReactions.size >= 200) this.seenReactions.clear();
+        this.seenReactions.add(parsed.messageId);
+      }
+      this.callbacks.onReaction?.(parsed.emoji, parsed.targetName, parsed.fromName);
       this.callbacks.onUiMessage?.(`reaction:${parsed.emoji}:${parsed.targetName}`);
       return;
     }

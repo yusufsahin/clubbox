@@ -18,6 +18,7 @@ import {
   uploadSound,
   watchSystemAudio,
 } from './studioCtl.ts';
+import { applyLiveRoomTitle, showLiveReaction } from './roomCtl.ts';
 import { wireAppControllers } from './wireControllers.ts';
 
 import { PubNubRoomSource } from '../api/pubnubRoomSource';
@@ -25,6 +26,7 @@ import { roomSync } from '../api/roomSync';
 import { audioEngine } from '../audio/audioEngine';
 import { readAudioPrefs, type AudioPrefs } from '../audio/audioPrefs';
 import {
+  audioSetupWarning,
   cableCheckDeviceId,
   defaultAudioSetupDraft,
   planCableCheck,
@@ -206,9 +208,8 @@ export class ClubboxApp {
       if (this.currentTab === 'stage' && this.chatOpen) this.renderChat();
       else this.unreadChat += 1;
     },
-    onReaction: (emoji, targetName) => {
-      this.showToast(`${emoji} → ${targetName}`, emoji);
-    },
+    onReaction: (emoji, targetName, fromName) => showLiveReaction(this, emoji, targetName, fromName),
+    onTitleChange: (title) => applyLiveRoomTitle(this, title),
     onReconnecting: (reconnecting) => {
       const banner = document.getElementById('realtime-banner');
       if (banner) banner.hidden = !reconnecting;
@@ -1004,6 +1005,7 @@ export class ClubboxApp {
       inputs: this.audioSetupInputs,
       outputs: this.audioSetupOutputs,
       block: this.audioSetupBlock,
+      warning: this.audioSetupWarningMessage(),
       checks: this.audioSetupChecks,
       checking: this.audioSetupChecking,
       systemAudio: this.audioSetupSystemAudio,
@@ -1036,6 +1038,10 @@ export class ClubboxApp {
     if (block === 'clubbox-mix-needs-external') return t('audioSetupBlockNeedsExternal');
     if (block === 'mixer-needs-external-off') return t('audioSetupBlockMixerExternal');
     return null;
+  }
+
+  audioSetupWarningMessage(): string | null {
+    return audioSetupWarning(this.audioSetupDraft, this.audioSetupDevices()) ? t('audioSetupWarnSharedDevice') : null;
   }
 
   private audioSetupDeviceName(id: string): string {
@@ -1110,6 +1116,14 @@ export class ClubboxApp {
   private updateAudioSetupDraft(change: Partial<AudioSetupDraft>): void {
     this.audioSetupDraft = { ...this.audioSetupDraft, ...change };
     this.audioSetupBlock = null;
+    // Update in place so the select keeps focus.
+    document.querySelector('[data-audio-setup-block]')?.remove();
+    const note = document.querySelector<HTMLElement>('[data-audio-setup-warning]');
+    if (note) {
+      const warning = this.audioSetupWarningMessage();
+      note.textContent = warning ?? '';
+      note.hidden = !warning;
+    }
     if (!this.audioSetupChecks.length) return;
     this.audioSetupChecks = [];
     this.renderAudioSetup();

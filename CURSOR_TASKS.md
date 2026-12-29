@@ -47,7 +47,14 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-12-29 #15)
+### Last autonomous run (2026-12-29 #16)
+
+- Done: live `set_channel_title` and `new_channel_reaction` events (Q-RT-1); shared-device warning instead of a block in the setup wizard (Q-32.5). `api:triage` → NO NEW FAILURES.
+- Tests: `npm test` green (unit 56 + 358, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; e2e 20 passed.
+- Blocked: none. Still waiting for the owner's LIVE-CHECK §6 (A1–A8). Parked: 28 / 30 / 23.5 / ST-9.
+- Questions for the owner: earlier Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+
+### Previous autonomous run (2026-12-29 #15)
 
 - Done: no open tasks in the Active order. `api:triage` on the 2026-12-15 … 12-29 log:
   - `join_channel` 429 (2×, each followed ~200 ms later by a second, successful join): a repeated join for the same room is now ignored while one is in flight (2abdc51).
@@ -170,8 +177,8 @@ Owner added Phase 22 (HAL-9 room type chips). Continue from there:
 
 ### Questions for the owner
 
-- **Q-RT-1 (2026-12-29) — unhandled live PubNub events.** The log shows `set_channel_title` (4×), `new_channel_reaction` (9×) and `update_user_capabilities` (1×), listed in `docs/api/realtime.md`. The log keeps key names only, so value types are unknown. Should a later task apply live title changes and reactions?
-- **Q-32.5 (2026-12-29) — groupId matching for unknown devices.** The wizard blocks an external input and speakers that share a groupId when neither has a known cable label. That also blocks a USB interface or headset used as both External and speakers. Keep blocking, or only warn for those?
+- **Q-RT-1 (2026-12-29) — unhandled live PubNub events.** The log shows `set_channel_title` (4×), `new_channel_reaction` (9×) and `update_user_capabilities` (1×), listed in `docs/api/realtime.md`. The log keeps key names only, so value types are unknown. Should a later task apply live title changes and reactions? Answered 2026-12-29: **add both** — done.
+- **Q-32.5 (2026-12-29) — groupId matching for unknown devices.** The wizard blocks an external input and speakers that share a groupId when neither has a known cable label. That also blocks a USB interface or headset used as both External and speakers. Keep blocking, or only warn for those? Answered 2026-12-29: **warn and allow Apply** — done.
 - **Q-25.2 (2026-11-29) — voice failure BDD?** `room_listener.feature` has no "voice failure shows its reason" scenario. 25.2 covered INVALID_TOKEN via `tests/agoraErrors.test.ts`. Add a BDD scenario (fakeAgora INVALID_TOKEN), or keep unit-only?
 - **Q-24.2 (2026-11-29) — network drop BDD?** `room_listener.feature` has no "network drop reconnects" scenario. 24.2 covered `planConnectionDrop` in unit tests. Add the BDD scenario, or keep unit-only?
 - **Q-26.2 (2026-11-29) — PubNub 403 BDD?** `room_realtime.feature` has no auth-recovery scenario. 26.2 covered 403/400/pause in `pubnubClient.test.cjs`; `FakePubNub.simulateAuthFailureOnce` is ready. Add a BDD scenario, or keep unit-only?
@@ -1332,7 +1339,7 @@ Files: src/audio/audioSetupWizard.ts, src/ui/components/audioSetupWizard.ts, src
 ```
 
 Note 2026-12-29: on this machine Windows reports the same groupId for CABLE Output and the Realtek speakers. A known
-cable label therefore decides first; groupId matching applies when neither device has a known cable label.
+cable label therefore decides first. When neither device has a known cable label, a shared groupId only warns (Q-32.5).
 
 ### Task 32.6 — Persistence and upload
 

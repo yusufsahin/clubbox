@@ -36,6 +36,8 @@ async function fakeDevices(page: Page) {
       device('audioinput', 'mic', 'USB Mic', 'usb'),
       device('audioinput', 'cable-out', 'CABLE Output (VB-Audio Virtual Cable)', 'vb'),
       device('audioinput', 'broken', 'Broken Input', 'broken'),
+      device('audioinput', 'line-in', 'Line In (USB Interface)', 'iface'),
+      device('audiooutput', 'line-out', 'Line Out (USB Interface)', 'iface'),
       device('audiooutput', 'default', 'Default - Speakers', 'sp'),
       device('audiooutput', 'speakers', 'Speakers', 'sp'),
       device('audiooutput', 'phones', 'Headphones', 'hp'),
@@ -86,7 +88,15 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(block).toContainText('echo');
       }
 
+      const warning = page.locator('[data-audio-setup-warning]');
+      await external.selectOption('line-in');
+      await speakers.selectOption('line-out');
+      await expect(warning).toContainText('same device');
+      await expect(block).toHaveCount(0);
+      await page.screenshot({ path: path.join(shotDir, `${theme}-audio-setup-warning.png`), animations: 'disabled' });
+
       await external.selectOption('cable-out');
+      await expect(warning).toBeHidden();
       await speakers.selectOption('cable-in');
       await apply.click();
       await expect(block).toContainText('same cable');

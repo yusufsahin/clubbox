@@ -582,6 +582,12 @@ body {
   color: var(--accent-emerald);
 }
 
+.audio-setup-warning,
+.audio-setup-check.is-warn {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
 .audio-setup-check.is-fail,
 .audio-setup-check.is-pending {
   color: var(--text-muted);

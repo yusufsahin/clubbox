@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  audioSetupWarning,
   defaultAudioSetupDraft,
   extrasCaptureMode,
   probeCable,
@@ -107,12 +108,26 @@ test('32.5 cable labels match even when Windows reports unrelated group ids', ()
   assert.equal(validateAudioSetup(mix('', 'out', 'other'), real), null);
 });
 
-test('32.5 group ids match devices without a known cable label', () => {
+test('a shared group id without a known cable label only warns', () => {
   const other = {
-    inputs: [{ id: 'i', label: 'Virtual In', groupId: 'g' }],
-    outputs: [{ id: 'o', label: 'Virtual Out', groupId: 'g' }],
+    inputs: [{ id: 'i', label: 'Line In (USB Interface)', groupId: 'g' }],
+    outputs: [
+      { id: 'default', label: 'Default - Line Out (USB Interface)', groupId: 'g' },
+      { id: 'o', label: 'Line Out (USB Interface)', groupId: 'g' },
+      { id: 'x', label: 'Headphones', groupId: 'h' },
+    ],
   };
-  assert.equal(validateAudioSetup(mix('m', 'i', 'o'), other), 'speakers-on-cable');
+  for (const speaker of ['o', '']) {
+    const draft = mix('m', 'i', speaker);
+    assert.equal(validateAudioSetup(draft, other), null);
+    assert.equal(audioSetupWarning(draft, other), 'shared-device');
+    const guard = step(planCableCheck({ devices: [], lists: other, draft }), 'loop-guard');
+    assert.equal(guard.ok, true);
+    assert.equal(guard.warn, true);
+  }
+  assert.equal(audioSetupWarning(mix('m', 'i', 'x'), other), null);
+  assert.equal(audioSetupWarning(mix('mic-1', 'cable-out', 'cable-in'), devices), null);
+  assert.equal(audioSetupWarning({ ...mix('i', 'i', 'o'), kind: 'mixer-as-mic' }, other), null);
 });
 
 test('32.5 the system default resolves before matching', () => {

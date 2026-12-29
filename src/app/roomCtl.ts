@@ -464,6 +464,19 @@ export async function renameRoom(this: ClubboxApp): Promise<void> {
     }
   }
 
+/** A host renamed the room. Only the title surfaces re-render, so a chat draft survives. */
+export function applyLiveRoomTitle(app: ClubboxApp, title: string): void {
+    if (!app.currentChannel || app.currentChannel.topic === title) return;
+    app.currentChannel.topic = title;
+    app.renderTopBar();
+    app.renderCockpit({ onlyIfChanged: true });
+  }
+
+export function showLiveReaction(app: ClubboxApp, emoji: string, target: string, fromName: string): void {
+    const from = fromName || t('liveReactionSomeone');
+    app.showToast(target ? t('liveReactionTo', { from, target }) : t('liveReaction', { from }), emoji);
+  }
+
 export async function sendReaction(this: ClubboxApp, emoji: string | undefined): Promise<void> {
     if (!this.currentChannel || !emoji) return;
     if (!this.allowAction('emoji_reaction')) return;

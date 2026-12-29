@@ -160,3 +160,13 @@ test('changing a device drops the results of the previous check', async () => {
   assert.deepEqual(app.audioSetupChecks, []);
   assert.equal(app.audioSetupChecking, false);
 });
+
+test('a shared audio interface warns and can still be applied', async () => {
+  const app = await openWizard({ externalId: 'line-in', speakerId: 'line-out' });
+  app.audioSetupInputs = [...app.audioSetupInputs, { id: 'line-in', label: 'Line In', groupId: 'if' }];
+  app.audioSetupOutputs = [...app.audioSetupOutputs, { id: 'line-out', label: 'Line Out', groupId: 'if' }];
+  assert.equal(app.audioSetupWarningMessage(), t('audioSetupWarnSharedDevice'));
+  await app.applyAudioSetup();
+  assert.equal(app.audioSetupOpen, false);
+  assert.equal(audioEngine.getExternalDeviceId(), 'line-in');
+});

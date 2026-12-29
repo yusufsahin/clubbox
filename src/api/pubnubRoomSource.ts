@@ -16,7 +16,8 @@ export type PubNubRoomSourceOptions = {
   hub?: RealtimeHub;
   myUserId?: number;
   onChatMessage?: (message: CHChatMessage) => void;
-  onReaction?: (emoji: string, targetName: string) => void;
+  onReaction?: (emoji: string, targetName: string, fromName: string) => void;
+  onTitleChange?: (title: string) => void;
   onReconnecting?: (reconnecting: boolean) => void;
   onRoomEnded?: () => void;
   onMutedByModerator?: () => void;
@@ -61,7 +62,8 @@ export class PubNubRoomSource implements RoomUpdateSource {
         },
         onUnknown: (type, keys) => this.onUnknownMessage?.({ type, keys }),
         onChatMessage: (message) => options.onChatMessage?.(message),
-        onReaction: (emoji, target) => options.onReaction?.(emoji, target),
+        onReaction: (emoji, target, from) => options.onReaction?.(emoji, target, from),
+        onTitleChange: (title) => options.onTitleChange?.(title),
         onStatus: (reconnecting) => options.onReconnecting?.(reconnecting),
         onRoomEnded: () => options.onRoomEnded?.(),
         onMutedByModerator: () => options.onMutedByModerator?.(),

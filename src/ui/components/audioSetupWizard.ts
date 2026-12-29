@@ -8,6 +8,7 @@ export type AudioSetupWizardState = {
   inputs: AudioDeviceOption[];
   outputs: AudioDeviceOption[];
   block: string | null;
+  warning?: string | null;
   checks: CableCheckStep[];
   checking: boolean;
   systemAudio?: boolean;
@@ -40,6 +41,9 @@ function checkRow(step: CableCheckStep): SafeHtml {
     : t('cableCheckSend');
   if (step.pending) {
     return html`<li class="audio-setup-check is-pending" data-check="${step.id}">${label} — ${t('cableCheckPending')}</li>`;
+  }
+  if (step.id === 'loop-guard' && step.warn) {
+    return html`<li class="audio-setup-check is-warn" data-check="${step.id}">${t('cableCheckWarn')} — ${label}</li>`;
   }
   const mark = step.ok ? t('cableCheckPass') : t('cableCheckFail');
   return html`<li class="audio-setup-check ${step.ok ? 'is-ok' : 'is-fail'}" data-check="${step.id}">${mark} — ${label}</li>`;
@@ -94,6 +98,7 @@ export function audioSetupWizard(state: AudioSetupWizardState): SafeHtml {
             ${deviceOptions(state.outputs, state.draft.speakerId)}
           </select>
         </div>
+        <p class="list-note audio-setup-warning" role="status" data-audio-setup-warning ${state.warning ? '' : 'hidden'}>${state.warning ?? ''}</p>
         ${state.block ? html`<p class="list-note" role="alert" data-audio-setup-block>${state.block}</p>` : ''}
         <p class="list-note">${t('audioSetupNothingUntilApply')}</p>
         <div class="audio-setup-actions">
