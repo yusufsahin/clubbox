@@ -1399,3 +1399,11 @@ Stage B
 Stage C
 - 33.11 Remaining dependencies, release output, release gates, CI.
 - 33.12 Live check steps, then STOP.
+
+### 33.11 notes
+- `npm audit fix` (no `--force`) took the audit from 26 to 9 findings; runtime dependencies have 0. axios 1.23.0, follow-redirects 1.16.3.
+- Remaining, all dev-only and not shipped in the app:
+  - `tar` 7.x (high) under electron-builder 26 / node-gyp. The fix is tar 8, a major bump outside their range. It only unpacks build tooling.
+  - `minimatch` and `semver` (moderate) under electron-builder and @cucumber/cucumber. npm's only offers are downgrades to electron-builder 25 and cucumber 7.
+- Build output moved to `release/`. The old `../clubdeck-app/release` folder was left in place.
+- `npm run release:check` writes `reports/release.json`. `.github/workflows/ci.yml` has not run yet because nothing was pushed.
