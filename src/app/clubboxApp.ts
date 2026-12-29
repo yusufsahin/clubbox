@@ -17,6 +17,8 @@ import {
   setSoundpadLevel,
   uploadSound,
   watchSystemAudio,
+  setupDiskRecording,
+  openRecordingsFolder,
 } from './studioCtl.ts';
 import { applyLiveRoomTitle, showLiveReaction } from './roomCtl.ts';
 import { wireAppControllers } from './wireControllers.ts';
@@ -376,6 +378,7 @@ export class ClubboxApp {
     });
 
     audioEngine.onRecordingEvent((event) => this.handleRecordingEvent(event));
+    setupDiskRecording(this);
 
     // Speaking rings: per-track sample + hold (24.5); only toggle changed avatars (no full re-render).
     agoraVoice.onSpeakingChanges((changes) => {
@@ -2547,6 +2550,9 @@ export class ClubboxApp {
         clubhouseClient.resetUnsupportedRoutes();
         this.showToast(t('apiHealthResetUnsupported'), '✅');
         this.render();
+        break;
+      case 'open-recordings-folder':
+        void openRecordingsFolder(this);
         break;
       case 'open-api-log-folder':
         void electronAPI()?.openApiLogFolder?.().then((result) => {

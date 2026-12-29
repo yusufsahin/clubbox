@@ -1,5 +1,5 @@
 import type { SoundEffectItem } from '../api/types';
-import { MemorySink, Recorder, type RecorderState, type RecordingEvent } from './recorder';
+import { MemorySink, Recorder, type RecorderState, type RecordingEvent, type RecordingSink } from './recorder';
 import { validateClipDurationSeconds, type ClipResult } from './clipRules';
 import { createVoiceEffectChain, panForUid, type EffectChain } from './effectChain';
 import { externalInputConstraints, SYSTEM_AUDIO_DEVICE_ID } from './externalConstraints';
@@ -73,13 +73,14 @@ export class AudioEngine {
   private clipReady: Promise<boolean> | null = null;
   private clipArmed = false;
   private clipEpoch = 0;
+  private recordingSinkFactory: ((onFailure: () => void) => RecordingSink) | null = null;
   private recorder = new Recorder({
     prepare: () => {
       const ctx = this.initContextIfNeeded();
       return ctx.state === 'suspended' ? ctx.resume() : undefined;
     },
     createMediaRecorder: () => new MediaRecorder(this.recorderDest!.stream, { mimeType: 'audio/webm;codecs=opus' }),
-    createSink: () => new MemorySink(),
+    createSink: (onFailure) => (this.recordingSinkFactory ? this.recordingSinkFactory(onFailure) : new MemorySink()),
     emit: (event) => this.onRecordingCallbacks.forEach((cb) => cb(event)),
   });
   private remoteNodes = new Map<string, RemoteAudioNodes>();
@@ -1595,6 +1596,14 @@ export class AudioEngine {
   }
 
   // --- Stage Recording ---
+
+  public setRecordingSink(factory: ((onFailure: () => void) => RecordingSink) | null): void {
+    this.recordingSinkFactory = factory;
+  }
+
+  public saveRecordingChapters(text: string): void {
+    this.recorder.writeChapters(text);
+  }
 
   public startRecording(name = ''): boolean {
     return this.recorder.start(name);

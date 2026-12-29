@@ -27,6 +27,7 @@ const CHAT_POLL_MS = 15_000;
 
 type RejoinFlight = { generation: number; fresh: boolean; done: Promise<void> };
 const rejoinFlights = new WeakMap<ClubboxApp, RejoinFlight>();
+const RECORDING_QUIT_CAP_MS = 1500;
 const leaveFlights = new WeakMap<ClubboxApp, Promise<void>>();
 
 function inRoomSession(app: ClubboxApp, generation: number): boolean {
@@ -74,11 +75,15 @@ export async function handleLifecycleEvent(
     return true;
   }
   if (action === 'quit' || action === 'close') {
-    await raceWithTimeout(
-      this.leaveRoom({ silent: true }).catch(() => undefined),
-      AGORA_LEAVE_QUIT_CAP_MS,
-      undefined,
-    );
+    // Main finalizes the file itself if this runs out of time.
+    await Promise.all([
+      raceWithTimeout(audioEngine.stopRecording(), RECORDING_QUIT_CAP_MS, undefined),
+      raceWithTimeout(
+        this.leaveRoom({ silent: true }).catch(() => undefined),
+        AGORA_LEAVE_QUIT_CAP_MS,
+        undefined,
+      ),
+    ]);
     return true;
   }
   return true;

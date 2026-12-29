@@ -9,22 +9,15 @@ import { cleanElectronEnv } from './electronEnv';
 const require = createRequire(import.meta.url);
 const shotDir = path.join(process.cwd(), 'reports', 'theme');
 
-type Session = { app: ElectronApplication; page: Page; dir: string; downloads: string };
+type Session = { app: ElectronApplication; page: Page; dir: string; saved: string };
 
-async function open(theme: string): Promise<Session> {
+async function open(theme: string, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clubbox-rec-'))): Promise<Session> {
   fs.mkdirSync(shotDir, { recursive: true });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clubbox-rec-'));
-  const downloads = path.join(dir, 'downloads');
-  fs.mkdirSync(downloads);
+  const saved = path.join(dir, 'recordings');
   const app = await electron.launch({
     args: ['.'],
     env: cleanElectronEnv(process.env, { CLUBBOX_FORCE_SANDBOX: '1', CLUBBOX_USER_DATA: dir }),
   });
-  await app.evaluate(({ session }, target) => {
-    session.defaultSession.on('will-download', (_event, item) => {
-      item.setSavePath(`${target}/${item.getFilename()}`);
-    });
-  }, downloads);
   const page = await app.firstWindow();
   page.on('dialog', (dialog) => void dialog.accept());
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -35,7 +28,7 @@ async function open(theme: string): Promise<Session> {
     localStorage.setItem('clubbox_app_prefs', JSON.stringify({ theme: next }));
     document.documentElement.dataset.theme = next;
   }, theme);
-  return { app, page, dir, downloads };
+  return { app, page, dir, saved };
 }
 
 async function allowRecording(page: Page, on: boolean) {
@@ -77,7 +70,7 @@ test('turning local recording off stops and keeps the recording', async () => {
     await allowRecording(s.page, false);
     await expect(s.page.locator('.toast', { hasText: 'no longer allowed' })).toBeVisible();
     await expect(s.page.locator('#rec-banner')).toBeHidden();
-    await waitForFile(s.downloads, '.webm');
+    await waitForFile(s.saved, '.webm');
   } finally {
     await s.app.close();
   }
@@ -133,9 +126,12 @@ test('Ctrl+T adds a chapter through the in-app prompt', async () => {
     await s.page.keyboard.type('Second topic');
     await s.page.keyboard.press('Enter');
     await expect(prompt).toHaveCount(0);
+    await expect.poll(() => fs.readFileSync(files(s.saved, '.txt')[0], 'utf8')).toContain('Second topic');
     await s.page.keyboard.press('r');
-    const chapters = fs.readFileSync(await waitForFile(s.downloads, '.txt'), 'utf8');
+    const file = await waitForFile(s.saved, '.webm');
+    const chapters = fs.readFileSync(await waitForFile(s.saved, '.txt'), 'utf8');
     expect(chapters).toContain('Second topic');
+    expect(await decodedSeconds(s.page, file)).toBeGreaterThan(1);
   } finally {
     await s.app.close();
   }
@@ -173,8 +169,71 @@ test('going to sleep stops and keeps the recording', async () => {
     await s.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('suspend'); });
     await expect(s.page.locator('.toast', { hasText: 'went to sleep' })).toBeVisible();
     await expect(s.page.locator('#rec-banner')).toBeHidden();
-    await waitForFile(s.downloads, '.webm');
+    await waitForFile(s.saved, '.webm');
   } finally {
     await s.app.close();
   }
 });
+
+function decodedSeconds(page: Page, file: string): Promise<number> {
+  return page.evaluate(async (data) => {
+    const ctx = new OfflineAudioContext(2, 48000, 48000);
+    return (await ctx.decodeAudioData(new Uint8Array(data).buffer)).duration;
+  }, [...fs.readFileSync(file)]);
+}
+
+test('closing the window twice while recording keeps a playable file', async () => {
+  const s = await open('dark');
+  await enterRoom(s.page);
+  await startRecording(s.page);
+  expect(files(s.saved, '.part')).toHaveLength(1);
+  const closed = s.app.waitForEvent('close');
+  await s.app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win.close();
+    win.close();
+  });
+  await closed;
+  const file = await waitForFile(s.saved, '.webm');
+  expect(files(s.saved, '.part')).toHaveLength(0);
+
+  // Leave it behind as a crash would, then check recovery on the next start.
+  fs.renameSync(file, `${file}.part`);
+  const next = await open('dark', s.dir);
+  try {
+    await expect(next.page.locator('.toast', { hasText: 'recovered' })).toBeVisible();
+    expect(await decodedSeconds(next.page, file)).toBeGreaterThan(0.5);
+  } finally {
+    await next.app.close();
+  }
+});
+
+test('reloading the page finalizes the recording', async () => {
+  const s = await open('dark');
+  try {
+    await enterRoom(s.page);
+    await startRecording(s.page);
+    await s.page.reload();
+    await waitForFile(s.saved, '.webm');
+    expect(files(s.saved, '.part')).toHaveLength(0);
+  } finally {
+    await s.app.close();
+  }
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: settings offers the recordings folder`, async () => {
+    const s = await open(theme);
+    try {
+      await s.page.locator('[data-action="open-settings"]').first().click();
+      await s.page.locator('details[data-settings-section="advanced"] > summary').click();
+      const button = s.page.locator('[data-action="open-recordings-folder"]');
+      await button.scrollIntoViewIfNeeded();
+      await button.click();
+      await expect(s.page.locator('.toast', { hasText: 'No recordings yet' })).toBeVisible();
+      await s.page.screenshot({ path: path.join(shotDir, `${theme}-recordings-folder.png`), animations: 'disabled' });
+    } finally {
+      await s.app.close();
+    }
+  });
+}

@@ -1,5 +1,6 @@
 import { listenerCanSpeak } from '../api/speakerInvite.ts';
 import { audioEngine } from '../audio/audioEngine.ts';
+import { DiskSink } from '../audio/diskSink.ts';
 import type { RecordingEvent, RecordingProblem } from '../audio/recorder.ts';
 import { writeAudioPrefs } from '../audio/audioPrefs.ts';
 import { eventToAccelerator, normalizeShortcuts, writeShortcuts, type ShortcutAction, type ShortcutMap } from '../shortcuts.ts';
@@ -191,12 +192,40 @@ async function addChapter(app: ClubboxApp): Promise<void> {
   const title = (await textPrompt({ title: t('chapterTitlePrompt'), owner: CHAPTER_PROMPT }))?.trim();
   if (!title || audioEngine.getRecorderState() !== 'recording' || app.recordingChapters !== chapters) return;
   chapters.push({ atSec, title });
+  audioEngine.saveRecordingChapters(buildChapterFileContent(chapters));
+}
+
+/** The desktop app streams recordings to disk; the browser build keeps downloading them. */
+export function setupDiskRecording(app: ClubboxApp): void {
+  const api = electronAPI();
+  if (!api?.recordingStart || !api.recordingAppend || !api.recordingChapters || !api.recordingFinish) return;
+  const disk = {
+    recordingStart: api.recordingStart,
+    recordingAppend: api.recordingAppend,
+    recordingChapters: api.recordingChapters,
+    recordingFinish: api.recordingFinish,
+  };
+  audioEngine.setRecordingSink((onFailure) => new DiskSink(disk, onFailure));
+  void api.recordingRecovered?.().then((reply) => {
+    const count = reply?.names?.length ?? 0;
+    if (count > 0) app.showToast(t('recordingsRecovered', { count }), '💾');
+  }).catch(() => undefined);
+}
+
+export async function openRecordingsFolder(app: ClubboxApp): Promise<void> {
+  const reply = await electronAPI()?.openRecordingsFolder?.().catch(() => null);
+  if (reply?.ok) return;
+  app.showToast(t(reply?.reason === 'missing' ? 'recordingsFolderEmpty' : 'somethingWrong'), '📁');
 }
 
 function recordingProblemText(problem: RecordingProblem): string {
   switch (problem) {
     case 'start':
       return t('recordingStartFailed');
+    case 'storage':
+      return t('recordingStorageFailed');
+    case 'write':
+      return t('recordingWriteFailed');
     case 'recorder':
       return t('recordingInterrupted');
     case 'timeout':
@@ -222,6 +251,7 @@ export function handleRecordingEvent(this: ClubboxApp, event: RecordingEvent): v
       return;
     case 'started':
       this.recordingChapters = [];
+      audioEngine.saveRecordingChapters(buildChapterFileContent([]));
       this.recordTimerInterval = window.setInterval(() => {
         const total = audioEngine.getRecordingSeconds();
         const mins = Math.floor(total / 60).toString().padStart(2, '0');
@@ -247,6 +277,7 @@ export function handleRecordingEvent(this: ClubboxApp, event: RecordingEvent): v
       this.syncRecBanner();
       this.renderCockpit();
 
+      if (event.output.savedName) this.showToast(t('recordingSavedToDisk'), '💾');
       if (event.output.blobUrl) {
         this.showToast(t('recordingReady'), '💾');
         const recName = event.name || recordingFilename(this.currentChannel?.topic);

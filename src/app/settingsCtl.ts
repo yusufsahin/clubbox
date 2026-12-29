@@ -467,6 +467,7 @@ export function renderSettingsView(this: ClubboxApp) {
     this.connectionStatus,
     this.apiLogStats,
     this.audioPrefs.aiNoiseSuppression === true,
+    !!electronAPI()?.openRecordingsFolder,
   );
 }
 

@@ -200,6 +200,7 @@ Rules:
 - Remote mute / speaking: Agora `user-info-updated` (`mute-audio` / `unmute-audio`), audio publish/unpublish, and `volume-indicator` — not PubNub (Phase 14.1).
 - SDK lazy-loaded on first room entry.
 - **Publish model (24.1b):** speakers publish the SDK mic track (raw capture, or a processed custom mic when a voice effect is applied — G-20) plus an optional second **extras** track. Extras come from `extrasCaptureMode`: external device id → SDK mic on that device; system-audio id → `createCustomAudioTrack` on the engine's broadcast-extras MediaStreamTrack; otherwise a lazy custom-dest that carries pads/music (G-19). `getSendStats()` records bytes/s per published track for the G-21 live check. Listeners publish nothing.
+- **Recording (33.4–33.10):** remote sources feed the record mix directly, so per-speaker volume and private listening do not affect recordings or clips. `src/audio/recorder.ts` owns the states idle → starting → recording → stopping. On desktop `electron/recordingWriter.cjs` appends to a `.webm.part` in `Music/Clubbox` and renames it when done; the main process finalizes on close, crash or reload and recovers leftovers at startup. The browser build still downloads.
 
 ---
 
@@ -266,6 +267,9 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-27 | No known PubNub event reports replays being turned off mid-room; live, the change is seen only on a token-renewal `join_channel` | `realtime` | S2 | Open — needs a live observation; do not guess the event |
 | G-28 | Every room update wiped the clip buffer; clips ignored the 5–55 s rule | `audioEngine.ts`, `clip-processor.js` | S2 | Closed in 33.5 |
 | G-29 | Live clips never turn on: rooms send a numeric `clips_permission` with an unknown meaning | `roomCtl.ts` | S2 | Open — Q-33.5; values are logged as `room_clip_flags` |
+| G-30 | `window.prompt` does not exist in Electron, so chapters and renaming failed | `studioCtl.ts`, `roomCtl.ts`, `messagesCtl.ts` | S2 | Closed in 33.6 |
+| G-31 | API Health grew without limit and copy buttons were denied clipboard access | `apiHealth.ts`, `main.cjs` | S2 | Closed in 33.7 |
+| G-32 | Recordings lived in memory and were lost on close or crash | `recorder.ts`, `recordingWriter.cjs` | S2 | Closed in 33.10 |
 
 ### Phase 12 decisions (closed — not blockers)
 

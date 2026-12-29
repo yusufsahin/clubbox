@@ -60,6 +60,7 @@ function pickHeaders(incoming) {
 const SHELL_CHANNELS = new Set([
   'clubbox:open-api-log-folder',
   'clubbox:api-log-stats',
+  'clubbox:recording-open-folder',
 ]);
 
 /** All invoke/on channels the renderer may use (27.2). */
@@ -88,6 +89,12 @@ const TRUSTED_CHANNELS = new Set([
   'clubbox:pubnub-resubscribe',
   'clubbox:pubnub-set-paused',
   'clubbox:pubnub-unsubscribe',
+  'clubbox:recording-start',
+  'clubbox:recording-append',
+  'clubbox:recording-chapters',
+  'clubbox:recording-finish',
+  'clubbox:recording-recovered',
+  'clubbox:recording-open-folder',
   'ch:request',
   'clubbox:lifecycle-done',
 ]);

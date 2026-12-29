@@ -65,6 +65,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('clubbox:realtime-config', listener);
     return () => ipcRenderer.removeListener('clubbox:realtime-config', listener);
   },
+  recordingStart: (name) => ipcRenderer.invoke('clubbox:recording-start', name),
+  recordingAppend: (id, seq, chunk) => ipcRenderer.invoke('clubbox:recording-append', id, seq, chunk),
+  recordingChapters: (id, text) => ipcRenderer.invoke('clubbox:recording-chapters', id, text),
+  recordingFinish: (id) => ipcRenderer.invoke('clubbox:recording-finish', id),
+  recordingRecovered: () => ipcRenderer.invoke('clubbox:recording-recovered'),
+  openRecordingsFolder: () => ipcRenderer.invoke('clubbox:recording-open-folder'),
   onLifecycle: (callback) => {
     const listener = (_event, payload) => {
       void Promise.resolve(callback(payload)).then(

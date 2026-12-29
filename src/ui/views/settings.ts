@@ -97,6 +97,7 @@ export function settingsView(
   connectionStatus: ConnectionStatusReadout | null = null,
   apiLogStats: { days: number; bytes: number } | null = null,
   aiNoiseSuppression = false,
+  hasRecordingsFolder = false,
 ): SafeHtml {
   return html`
     <div style="max-width:780px; margin:0 auto;" data-page="settings" data-nav-contains="api-config">
@@ -262,6 +263,7 @@ export function settingsView(
           <input type="checkbox" id="cfg-allow-recording" ${config.allowLocalRecording ? 'checked' : ''} />
           <span><strong>${t('allowLocalRecording')}</strong><br />${t('allowLocalRecordingHelp')}</span>
         </label>
+        ${hasRecordingsFolder ? html`<button class="btn btn-secondary" type="button" data-action="open-recordings-folder" style="margin-top:10px;">${t('openRecordingsFolder')}</button>` : ''}
         <label style="display:flex; align-items:flex-start; gap:8px; margin-top:16px; cursor:pointer;">
           <input type="checkbox" id="cfg-agora-debug" ${agoraDebugPreference() ? 'checked' : ''} />
           <span><strong>${t('verboseVoiceLog')}</strong><br />${t('verboseVoiceLogHelp')}</span>

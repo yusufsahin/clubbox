@@ -27,7 +27,7 @@ Clubbox is an unofficial desktop studio for Clubhouse. Built with **Electron, Vi
   * Real-time audio analysis with smooth gain ramping (no audio pops).
   * Quick hotkey: `Spacebar` for instant mute/unmute.
 * **🔴 Stage Audio Recorder (Podcaster Mode):**
-  * One-click stage recording using the `MediaRecorder` API (`R` hotkey).
+  * One-click stage recording using the `MediaRecorder` API (`R` hotkey). The desktop app saves to `Music/Clubbox`.
   * Saves and downloads studio-grade Opus/WebM audio files ready for podcast distribution.
 * **🛡️ Live session + Sandbox:**
   * **Live:** the desktop app uses a Clubhouse web session after you sign in on the official page.

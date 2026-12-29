@@ -31,6 +31,7 @@ const { createPubNubClient } = require('./pubnubClient.cjs');
 const { cookieLooksLikeSession, pathLooksSignedIn, urlLooksSignedIn } = require('./webSessionSignals.cjs');
 const { mainWindowPrefs, signInWindowPrefs, signInPopupPrefs } = require('./windowPrefs.cjs');
 const { createDisplayCaptureHandler } = require('./displayCapture.cjs');
+const { createRecordingWriter, recordingsDir } = require('./recordingWriter.cjs');
 
 const REQUEST_TIMEOUT_MS = 20000;
 const DEV_SERVER_ORIGIN = 'http://localhost:5173';
@@ -194,7 +195,14 @@ function watchRecorderWindow(win) {
   });
 }
 
+function recordingFolder() {
+  const userDataOverride = process.env.CLUBBOX_USER_DATA;
+  return recordingsDir({ userDataOverride, music: userDataOverride ? '' : app.getPath('music') });
+}
+const recordingWriter = createRecordingWriter({ dir: recordingFolder });
+
 function createWindow() {
+  lifecycleAllowClose = false;
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 840,
@@ -290,15 +298,21 @@ function createWindow() {
 
   // Await renderer Agora leave (2 s cap) so quit/close does not leave ghost speakers (24.6).
   mainWindow.on('close', (event) => {
-    if (lifecycleAllowClose || lifecycleBusy) return;
+    if (lifecycleAllowClose) return;
     event.preventDefault();
+    // A second click waits for the shutdown already running.
+    if (lifecycleBusy) return;
     void runLifecycleLeave('close').then(() => {
       lifecycleAllowClose = true;
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
     });
   });
 
+  mainWindow.webContents.on('render-process-gone', () => recordingWriter.finalizeOpen({ recovered: true }));
+  mainWindow.webContents.on('did-navigate', () => recordingWriter.finalizeOpen({ recovered: true }));
+
   mainWindow.on('closed', () => {
+    recordingWriter.finalizeOpen();
     mainWindow = null;
   });
 }
@@ -307,6 +321,8 @@ const LIFECYCLE_LEAVE_CAP_MS = 2000;
 let lifecycleAllowClose = false;
 let lifecycleBusy = false;
 let lifecycleQuitting = false;
+let lifecycleQuitPending = false;
+let lifecycleRun = null;
 
 function askRendererLifecycle(action) {
   return new Promise((resolve) => {
@@ -336,14 +352,15 @@ function askRendererLifecycle(action) {
   });
 }
 
-async function runLifecycleLeave(action) {
-  if (lifecycleBusy) return { ok: false, reason: 'busy' };
+function runLifecycleLeave(action) {
+  if (lifecycleRun) return lifecycleRun;
   lifecycleBusy = true;
-  try {
-    return await askRendererLifecycle(action);
-  } finally {
+  lifecycleRun = askRendererLifecycle(action).finally(() => {
+    recordingWriter.finalizeOpen();
     lifecycleBusy = false;
-  }
+    lifecycleRun = null;
+  });
+  return lifecycleRun;
 }
 
 const SHORTCUT_ACTIONS = ['mute', 'clip', 'pad1', 'pad2', 'pad3', 'pad4', 'pad5', 'pad6', 'pad7', 'pad8', 'pad9'];
@@ -550,6 +567,31 @@ ipcMain.handle('clubbox:open-api-log-folder', async (event) => {
     return { ok: !result, reason: result || undefined };
   } catch (err) {
     console.warn('[Clubbox] open-api-log-folder failed:', err);
+    return { ok: false, reason: 'failed' };
+  }
+});
+
+function handleRecording(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedSender(event)) return { ok: false, reason: 'unauthorized' };
+    return handler(...args);
+  });
+}
+handleRecording('clubbox:recording-start', (name) => (
+  lifecycleBusy || lifecycleAllowClose ? { ok: false, reason: 'closing' } : recordingWriter.start(name)
+));
+handleRecording('clubbox:recording-append', (id, seq, chunk) => recordingWriter.append(id, seq, chunk));
+handleRecording('clubbox:recording-chapters', (id, text) => recordingWriter.writeChapters(id, text));
+handleRecording('clubbox:recording-finish', (id) => recordingWriter.finish(id));
+handleRecording('clubbox:recording-recovered', () => ({ ok: true, names: recordingWriter.takeRecovered() }));
+handleRecording('clubbox:recording-open-folder', async () => {
+  if (!isAllowedShellChannel('clubbox:recording-open-folder')) return { ok: false, reason: 'denied' };
+  try {
+    const dir = recordingFolder();
+    if (!fs.existsSync(dir)) return { ok: false, reason: 'missing' };
+    const result = await shell.openPath(dir);
+    return { ok: !result, reason: result || undefined };
+  } catch {
     return { ok: false, reason: 'failed' };
   }
 });
@@ -1707,11 +1749,13 @@ if (!hasSingleInstanceLock) {
 }
 
 app.on('before-quit', (event) => {
-  if (lifecycleQuitting || lifecycleBusy) return;
+  if (lifecycleQuitting) return;
   // Window-close path already awaited leave; nothing left to flush.
   if (!mainWindow || mainWindow.isDestroyed()) return;
   event.preventDefault();
-  void runLifecycleLeave('quit').then(() => {
+  if (lifecycleQuitPending) return;
+  lifecycleQuitPending = true;
+  void (lifecycleRun || runLifecycleLeave('quit')).then(() => {
     lifecycleQuitting = true;
     lifecycleAllowClose = true;
     app.quit();
@@ -1719,12 +1763,14 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  recordingWriter.finalizeOpen();
   globalShortcut.unregisterAll();
 });
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
   purgeAbandonedAgoraDnsArtifacts();
+  recordingWriter.recover();
   console.log('[Clubbox] microphone OS access:', microphoneAccessStatus());
   const savedShortcuts = readShortcutFile();
   if (savedShortcuts) applyGlobalShortcuts(savedShortcuts);

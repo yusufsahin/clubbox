@@ -1,11 +1,21 @@
 export type RecorderState = 'idle' | 'starting' | 'recording' | 'stopping';
-export type RecordingProblem = 'start' | 'recorder' | 'timeout';
-export type RecordingOutput = { blobUrl?: string };
+export type RecordingProblem = 'start' | 'storage' | 'recorder' | 'write' | 'timeout';
+export type RecordingOutput = { blobUrl?: string; savedName?: string };
+
+export class RecordingStartError extends Error {
+  readonly problem: RecordingProblem;
+
+  constructor(problem: RecordingProblem) {
+    super(problem);
+    this.problem = problem;
+  }
+}
 
 /** Where one recording's bytes go. */
 export interface RecordingSink {
   open(name: string): void | Promise<void>;
   write(chunk: Blob): void;
+  writeChapters?(text: string): void;
   close(): RecordingOutput | Promise<RecordingOutput>;
 }
 
@@ -42,7 +52,7 @@ export class MemorySink implements RecordingSink {
 
 type RecorderDeps = {
   createMediaRecorder: () => MediaRecorder;
-  createSink: () => RecordingSink;
+  createSink: (onFailure: () => void) => RecordingSink;
   emit: (event: RecordingEvent) => void;
   /** Return a promise only when something has to be awaited first. */
   prepare?: () => void | Promise<void>;
@@ -122,7 +132,11 @@ export class Recorder {
     const session: Session = {
       id: ++this.nextId,
       name,
-      sink: this.deps.createSink(),
+      sink: this.deps.createSink(() => {
+        if (this.session !== session) return;
+        this.deps.emit({ type: 'error', problem: 'write' });
+        void this.stop();
+      }),
       media: null,
       startedAt: 0,
       stopRequested: false,
@@ -150,6 +164,10 @@ export class Recorder {
       this.failStart(session, err);
       return false;
     }
+  }
+
+  writeChapters(text: string): void {
+    if (this.state === 'recording') this.session?.sink.writeChapters?.(text);
   }
 
   stop(): Promise<void> {
@@ -249,7 +267,7 @@ export class Recorder {
     console.error('[Clubbox] MediaRecorder start failed:', err);
     if (session.media) this.detach(session.media);
     if (release) void this.release(session);
-    this.reset(session, { type: 'error', problem: 'start' });
+    this.reset(session, { type: 'error', problem: err instanceof RecordingStartError ? err.problem : 'start' });
   }
 
   private detach(media: MediaRecorder): void {
