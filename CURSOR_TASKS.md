@@ -4,7 +4,15 @@ Each task below is a self-contained prompt. Paste one task at a time into Cursor
 
 _Last reviewed: 2026-11-29 (code re-baseline, see "Re-baseline 2026-11-29" below). “Uygulandı” means the code is in the tree. “Canlı doğrulandı” means it was exercised against the official Clubhouse web session._
 
-### Next run (owner instruction, 2026-12-29 #14)
+### Next run (owner instruction, 2026-12-29 #17)
+
+Phase 33 — Recording, diagnostics and room reliability, on branch `fix/reliability-phase-33`:
+
+- [x] 33.1–33.8 — Stage A: Electron, room lifecycle, recording permission, independent record path, clips, text prompt, API Health, RTC stats
+- [x] 33.9–33.10 — Stage B: recorder state machine, disk recording
+- [x] 33.11–33.12 — Stage C: release gates, live check steps, then **STOP** (owner runs them)
+
+### Previous run (owner instruction, 2026-12-29 #14)
 
 Phase 32 — Microphone, music and audio setup, on branch `fix/audio-phase-32`. Run in this order, one commit per task:
 
@@ -47,7 +55,14 @@ Clubhouse app" unless Phase 29 proves otherwise.
   community route answering 2xx on `/web_api/` AND the owner asks), 23.5, ST-9.
 - Phase 23.3–23.8 are closed: owner confirmed live room audio works on the web SDK path (Q-23, 2026-11-29). Do not start them.
 
-### Last autonomous run (2026-12-29 #16)
+### Last autonomous run (2026-12-29 #17)
+
+- Done: Phase 33 (33.1–33.12) on `fix/reliability-phase-33`, not pushed. Skipped in 33.2: a stale Agora leave closing the next room did not reproduce.
+- Tests: `npm test` green (unit 66 + 420, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; 37 e2e tests and the packaged smoke test. Latest gate results: `reports/release.json`.
+- Blocked: none. Waiting for the owner's LIVE-CHECK §6 (A1–A8) and §7 (R1–R7). Live clips stay off (G-29). CI has not run. Parked: 28 / 30 / 23.5 / ST-9.
+- Questions for the owner: Q-33.5; earlier Q-25.2 / Q-24.2 / Q-26.2 / Q-19.
+
+### Previous autonomous run (2026-12-29 #16)
 
 - Done: live `set_channel_title` and `new_channel_reaction` events (Q-RT-1); shared-device warning instead of a block in the setup wizard (Q-32.5). `api:triage` → NO NEW FAILURES.
 - Tests: `npm test` green (unit 56 + 358, BDD 197 scenarios / 1141 steps); `tsc`/`lint`/`build` green; e2e 20 passed.
@@ -200,6 +215,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 
 | Order | Task | Status |
 | --- | --- | --- |
+| 000 | **Phase 33 Recording, diagnostics and room reliability** — room lifecycle, recording permission, independent record path, clips, diagnostics, disk recording, release gates | 33.1–33.12 Uygulandı; owner live check R1–R7 pending |
 | 00 | **Phase 32 Microphone, music and audio setup** — mic reliability, separate external/pad tracks, system audio, voice effects, setup wizard, persistence, live check | 32.1–32.7 Uygulandı (32.3a skipped: not reproduced); owner live check A1–A8 pending |
 | 0a | **Phase 23 Live room audio (Agora)** — DNS -105 is a red herring; web vs native SDK decision gate at 23.3 | 23.1 Uygulandı; 23.2 partly (leftovers → 25.2); live audio confirmed by owner 2026-11-29 → web path decided, 23.3/23.4/23.6–23.8 closed, 23.5 optional |
 | 0b | **Phase 24 Agora feature completeness** — re-scoped 2026-11-29: 24.1b (pads without external device, voice effects, prove custom track sends), reconnect + quality, token lifecycle, device hot-swap, speaking rings, lifecycle, AI noise suppression | 24.1–24.7 Uygulandı (live checks pending for some) |
@@ -210,7 +226,7 @@ Legend: **Uygulandı** = code is in the tree. **Canlı doğrulandı** = exercise
 | — | **Phase 31 Mobile API transport (Clubdeck path)** | **Won't (2026-11-29)** — mobile sign-in is reCAPTCHA-gated; code never delivered without a valid `rc_token`; faking it is forbidden |
 | 1 | **0.7 Review fixes (2026-10-11 #2)** — navigation guard, packaged recorder, clip worklet path, auto-armed clip buffer, 429/visibility, CORS proxy token leak | Uygulandı |
 | 1b | **0.8 Followers / following / friends lists** — bundle scan + labeled UI hunt; live UI uses only counts + mutual lists | Uygulandı for counts, mutual names, and chat people. The public web bundle does not contain get_followers, get_following, or get_online_friends. get_friend_zone_match and get_social_club_members are in-bundle and not called. The labeled click-through still needs a signed-in session. |
-| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done; 24.1–24.7 done. **Active order (2026-12-29):** 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7 done; STOPPED until the owner runs LIVE-CHECK §6. Parked: Phase 28, Phase 30, 23.5, ST-9. |
+| 0 | **Autonomous plan** (see `.cursor/rules/clubbox.mdc`): 10.1 → 11.8 (warn mode) → 10.2 → 10.5 → 11.0 → 11.1 → 11.2 → 11.3 → 11.4 → 10.4 → 11.5 → 11.6 → 11.7 → 11.9 → 11.10 → 11.8 (strict). Acceptance files: account, hallway, room_listener, room_realtime, room_host, room_moderation, audio_studio, studio, social, messages, houses_events_replays, api_health. Requirements: `docs/product/PRD.md`; design + gap list G-01…G-18: `docs/product/DESIGN.md`; acceptance: `features/*.feature` | Phases 12–22 done; 24.1–24.7 done. **Active order (2026-12-29):** 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7 done; 33.1 → 33.12 done; STOPPED until the owner runs LIVE-CHECK §6 and §7. Parked: Phase 28, Phase 30, 23.5, ST-9. |
 | — | **10.1** / **10.2** / **10.4** / **10.5** / **11.0** / **11.8 (warn)** | Uygulandı |
 | 1c | **0.9 / 12.2 Verified by use** — request log + in-app triage (no recorder) | Uygulandı. Verified by use: endpoints the owner exercises become `observed` via userData `api-log` + startup triage / `npm run api:triage` (list grows with normal use). |
 | 2 | **0.6 Community Guidelines risk** — hidden reCAPTCHA sign-in, polling, recording, distribution | Uygulandı (code). Sign-in is a visible clubhouse.com window, polling pauses when the window is hidden, recording is opt-in, and there is no publish config. A public release is still your decision. |
