@@ -282,6 +282,7 @@ export const tr: Record<MessageKey, string> = {
   recordingConfirm: 'Bu kayıt bilgisayarında kalır. Odadaki kişiler kayda onay vermedi ve Clubhouse koşulları geçerli. Kayda başlansın mı?',
   recordingNeedsConsent: 'Önce ayarlardan yerel kayda izin ver. Clubbox kaydı yüklemez.',
   recordingNeedsReplay: 'Kayıt yalnızca tekrarları açık odalarda kullanılabilir.',
+  recordingRevoked: 'İzin kalktığı için kayıt durduruldu. O ana kadar kaydedilen kısım saklanıyor.',
   onlyClubhouseLinks: 'Yalnızca clubhouse.com bağlantıları',
   chapterTitlePrompt: 'Bu zaman damgası için bölüm başlığı',
   audienceSearchPlaceholder: 'Dinleyici ara (Ctrl+S)',

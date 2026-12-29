@@ -280,6 +280,7 @@ export const en = {
   recordingConfirm: 'This recording stays on your computer. People in the room have not agreed to be recorded, and Clubhouse terms still apply. Start recording?',
   recordingNeedsConsent: 'Turn on Allow local recording in settings first. Clubbox never uploads a recording.',
   recordingNeedsReplay: 'Recording is only available in rooms with replays on.',
+  recordingRevoked: 'Recording stopped because it is no longer allowed. What was recorded so far is kept.',
   onlyClubhouseLinks: 'Only clubhouse.com links',
   chapterTitlePrompt: 'Chapter title at this timestamp',
   audienceSearchPlaceholder: 'Search audience (Ctrl+S)',

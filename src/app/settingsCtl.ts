@@ -10,6 +10,7 @@ import { setLanguage, t } from '../i18n/index.ts';
 import { html, markup } from '../ui/html.ts';
 import { settingsView } from '../ui/views/settings.ts';
 import type { ClubboxApp } from './clubboxApp.ts';
+import { syncRecordingPermission } from './roomCtl.ts';
 
 const GUIDELINES_KEY = 'clubbox-guidelines-accepted';
 const ADOPT_RETRY_MS = 2500;
@@ -292,6 +293,7 @@ export async function saveSettings(this: ClubboxApp) : Promise<void> {
       language,
     });
     audioEngine.setSimulateMeterOnFailure(isSandbox);
+    syncRecordingPermission(this);
     this.syncClipArm();
     setLanguage(language);
     if (agoraAppId) agoraVoice.appId = agoraAppId;

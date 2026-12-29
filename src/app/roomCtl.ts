@@ -185,6 +185,7 @@ export function applyRoomUpdate(this: ClubboxApp, detail: CHChannelDetail) : voi
     if (typeof detail.is_replay_enabled === 'boolean') this.currentChannel.is_replay_enabled = detail.is_replay_enabled;
     if (typeof detail.is_clips_enabled === 'boolean') this.currentChannel.is_clips_enabled = detail.is_clips_enabled;
     if (detail.privacy_settings) this.currentChannel.privacy_settings = detail.privacy_settings;
+    syncRecordingPermission(this);
     this.syncClipArm();
     this.syncSelectedProfileFromRoom();
     this.maybeShowSpeakerInvite();
@@ -679,11 +680,22 @@ export async function toggleHandRaise(this: ClubboxApp) {
     }
   }
 
-export function recordingAllowed(this: ClubboxApp) : boolean {
-    const channel = this.currentChannel;
-    if (!channel) return false;
+function canRecordNow(app: ClubboxApp): boolean {
+    const channel = app.currentChannel;
+    if (!channel || !app.roomSession.inRoom) return false;
     if (clubhouseClient.getConfig().allowLocalRecording !== true) return false;
     return channel.is_replay_enabled === true;
+  }
+
+export function recordingAllowed(this: ClubboxApp) : boolean {
+    return canRecordNow(this);
+  }
+
+/** Stop and keep an active recording once its permission is gone. */
+export function syncRecordingPermission(app: ClubboxApp): void {
+    if (!audioEngine.getIsRecording() || !app.roomSession.inRoom || canRecordNow(app)) return;
+    void audioEngine.stopRecording();
+    app.showToast(t('recordingRevoked'), '🔴');
   }
 
 export function syncRecBanner(this: ClubboxApp) : void {

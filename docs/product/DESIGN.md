@@ -262,6 +262,8 @@ Severity: **S1** blocks a P0 flow · **S2** wrong/unsafe behaviour · **S3** mis
 | G-23 | Sign-in window and popups used `sandbox:false` | `electron/main.cjs` / `windowPrefs.cjs` | S2 | Closed in cd49319 (27.1) — sandbox:true + shared prefs |
 | G-24 | Coordinator ran a second, unused chat poller that ignored the hidden-window pause | `realtimeRoomCoordinator.ts` | S2 | Closed in 33.2 |
 | G-25 | Overlapping rejoins and leaves sent duplicate `join_channel` / `leave_channel`; late events acted during a leave | `roomCtl.ts` | S2 | Closed in 33.2 — single-flight rejoin and leave |
+| G-26 | An active recording kept running after its permission was removed | `roomCtl.ts` | S2 | Closed in 33.3 |
+| G-27 | No known PubNub event reports replays being turned off mid-room; live, the change is seen only on a token-renewal `join_channel` | `realtime` | S2 | Open — needs a live observation; do not guess the event |
 
 ### Phase 12 decisions (closed — not blockers)
 
