@@ -75,20 +75,22 @@ export function triage(options = {}) {
   mkdirSync(liveDir, { recursive: true });
   mkdirSync(dirname(reportPath), { recursive: true });
 
-  const records = readJsonlDir(logDir);
+  const logged = readJsonlDir(logDir);
+  const pendingRows = [];
   const pendingPath = join(logDir, 'triage-pending.json');
   if (existsSync(pendingPath)) {
     try {
       const pending = JSON.parse(readFileSync(pendingPath, 'utf8'));
       if (Array.isArray(pending?.failures)) {
         for (const row of pending.failures) {
-          if (row && typeof row.endpoint === 'string') records.push(row);
+          if (row && typeof row.endpoint === 'string') pendingRows.push(row);
         }
       }
     } catch {
       // ignore corrupt pending file
     }
   }
+  const records = [...logged, ...pendingRows];
   const failures = groupFailures(records);
   const created = [];
   const promoted = [];
@@ -186,7 +188,8 @@ test('live failure ${record.endpoint} ${record.status}', async () => {
 
   const uniquePromoted = [...new Set(promoted)];
   const uniqueUnsupported = [...new Set(unsupported)];
-  const liveCheck = evaluateLiveCheck(records);
+  // Pending rows are older copies of first failures, so they must not override newer log rows.
+  const liveCheck = evaluateLiveCheck([...pendingRows, ...logged]);
   const liveCheckMd = formatLiveCheckTable(liveCheck);
   const summary = [
     '# API triage',

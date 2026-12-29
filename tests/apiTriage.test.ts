@@ -77,3 +77,26 @@ test('api:triage creates a live-failure test once, promotes community 2xx, and i
   assert.equal(second.message, 'NO NEW FAILURES');
   assert.equal(second.created.length, 0);
 });
+
+test('the live-check table uses the newest API call, ignoring old pending failures and PubNub events', () => {
+  const root = mkdtempSync(join(tmpdir(), 'clubbox-triage-'));
+  const old = { endpoint: 'join_channel', status: 429, error: 'Too many requests.', kind: 'web_api' };
+  const rows = [
+    old,
+    { endpoint: 'join_channel', status: 200, kind: 'web_api' },
+    { endpoint: 'mute_speaker', status: 0, error: 'unknown pubnub type', kind: 'pubnub-unknown', bodyKeys: ['action'] },
+  ];
+  writeFileSync(join(root, 'day.jsonl'), rows.map((row) => JSON.stringify(row)).join('\n'));
+  writeFileSync(join(root, 'triage-pending.json'), JSON.stringify({
+    failures: [old, { endpoint: 'leave_channel', status: 500, error: 'gone', kind: 'web_api' }],
+  }));
+  writeFileSync(join(root, 'routes.json'), '{}');
+  const result = triage({
+    root, logDir: root, liveDir: join(root, 'live'), routesPath: join(root, 'routes.json'),
+    realtimePath: join(root, 'realtime.md'), reportPath: join(root, 'triage.md'), runDocs: false,
+  });
+  const byId = Object.fromEntries(result.liveCheck.map((row) => [row.id, row.result]));
+  assert.equal(byId.L1, 'PASS');
+  assert.equal(byId.M2, 'NOT SEEN');
+  assert.equal(byId.L6, 'FAIL');
+});
